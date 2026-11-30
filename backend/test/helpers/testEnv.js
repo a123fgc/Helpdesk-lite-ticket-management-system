@@ -26,6 +26,11 @@ process.env.JWT_SECRET = 'unit-test-jwt-secret-not-a-real-credential';
 process.env.WEBHOOK_SECRET = 'unit-test-webhook-secret-not-a-real-credential';
 process.env.JWT_EXPIRES_IN = '15m';
 process.env.CLIENT_ORIGIN = 'http://localhost:5173';
+
+// Keep every test upload (attachments and profile photos) out of the real
+// uploads folder. Both multer setups resolve this when their module loads.
+process.env.UPLOAD_DIR = process.env.TEST_UPLOAD_DIR
+  || require('path').join(require('os').tmpdir(), `helpdesk-lite-test-uploads-${process.pid}`);
 process.env.WEBHOOK_BASE_DELAY_MS = process.env.WEBHOOK_BASE_DELAY_MS || '60000';
 process.env.WEBHOOK_MAX_RETRIES = process.env.WEBHOOK_MAX_RETRIES || '5';
 

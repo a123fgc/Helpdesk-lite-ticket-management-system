@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
 import PageHeader from '../../components/common/PageHeader';
 import SectionCard from '../../components/common/SectionCard';
@@ -6,6 +7,9 @@ import StatCard from '../../components/common/StatCard';
 import Alert from '../../components/common/Alert';
 import EmptyState from '../../components/common/EmptyState';
 import { StatGridSkeleton, TableSkeleton } from '../../components/common/Skeleton';
+import Avatar from '../../components/common/Avatar';
+import { useAuth } from '../../context/AuthContext';
+import CsatPanel from '../../components/surveys/CsatPanel';
 import { adminApi } from '../../api/endpoints';
 import { STATUSES, STATUS_LABEL } from '../../utils/constants';
 
@@ -18,6 +22,7 @@ const STATUS_BAR = {
 };
 
 export default function AdminDashboard() {
+  const { user } = useAuth();
   const [metrics, setMetrics] = useState(null);
   const [error, setError] = useState('');
 
@@ -43,6 +48,22 @@ export default function AdminDashboard() {
             </span>
           }
         />
+
+        <SectionCard eyebrow="Your account" title="Administrator profile">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-4">
+              <Avatar size="lg" />
+              <div className="min-w-0">
+                <div className="truncate text-base font-semibold text-ink">{user?.full_name}</div>
+                <div className="truncate text-sm text-ink-soft">{user?.email}</div>
+                {user?.job_title && <div className="mt-0.5 text-xs text-ink-muted">{user.job_title}</div>}
+              </div>
+            </div>
+            <Link to="/admin/settings" className="btn-soft self-start sm:self-auto">
+              Edit profile
+            </Link>
+          </div>
+        </SectionCard>
 
         {error && <Alert message={error} />}
         {!metrics && !error && (
@@ -70,6 +91,8 @@ export default function AdminDashboard() {
             <SectionCard eyebrow="Ticket health" title="Requests by status">
               <StatusBars rows={metrics.tickets_by_status} />
             </SectionCard>
+
+            <CsatPanel />
 
             <SectionCard eyebrow="Team capacity" title="Agent workload" bodyClassName="">
               {metrics.workload_per_agent.length === 0 ? (

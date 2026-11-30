@@ -22,6 +22,8 @@ import ManageSLAs from './pages/admin/ManageSLAs';
 import ManageApiKeys from './pages/admin/ManageApiKeys';
 import WebhookEvents from './pages/admin/WebhookEvents';
 import AuditLog from './pages/admin/AuditLog';
+import Settings from './pages/Settings';
+import SurveyPage from './pages/public/SurveyPage';
 
 function RootRedirect() {
   const { user, loading } = useAuth();
@@ -43,6 +45,10 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
 
+      {/* Public, token-gated CSAT survey (no login required) */}
+      <Route path="/survey" element={<SurveyPage />} />
+      <Route path="/survey/:token" element={<SurveyPage />} />
+
       {/* Customer */}
       <Route path="/customer" element={<ProtectedRoute roles={['customer']}><CustomerDashboard /></ProtectedRoute>} />
       <Route path="/customer/tickets" element={<ProtectedRoute roles={['customer']}><MyTickets /></ProtectedRoute>} />
@@ -63,6 +69,10 @@ export default function App() {
       <Route path="/admin/api-keys" element={<ProtectedRoute roles={['admin']}><ManageApiKeys /></ProtectedRoute>} />
       <Route path="/admin/webhooks" element={<ProtectedRoute roles={['admin']}><WebhookEvents /></ProtectedRoute>} />
       <Route path="/admin/audit" element={<ProtectedRoute roles={['admin']}><AuditLog /></ProtectedRoute>} />
+      <Route path="/admin/settings" element={<ProtectedRoute roles={['admin']}><Settings /></ProtectedRoute>} />
+
+      {/* Self-service settings (same API, scoped to the signed-in user) */}
+      <Route path="/settings" element={<ProtectedRoute roles={['admin', 'agent', 'customer']}><Settings /></ProtectedRoute>} />
 
       <Route path="*" element={
         <div className="flex min-h-screen items-center justify-center bg-canvas px-4">

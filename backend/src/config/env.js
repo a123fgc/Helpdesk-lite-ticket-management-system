@@ -38,14 +38,33 @@ function optionalSecret(name) {
   return v && v.trim() ? v.trim() : undefined;
 }
 
+/** Non-negative integer (0 disables a feature such as token expiry). */
+function nonNegativeInt(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || String(raw).trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer`);
+  }
+  return value;
+}
+
 // Every outbound webhook target, mapped to its event type. Absent/empty
 // values stay `undefined` and are reported explicitly by webhookSender.
 const webhookUrls = {
   'ticket.created':        optionalUrl('WEBHOOK_URL_TICKET_CREATED'),
   'ticket.status_changed': optionalUrl('WEBHOOK_URL_STATUS_CHANGED'),
   'ticket.resolved':       optionalUrl('WEBHOOK_URL_TICKET_RESOLVED'),
+  'ticket.survey_requested': optionalUrl('WEBHOOK_URL_SURVEY_REQUESTED'),
   'ticket.sla_breach':     optionalUrl('WEBHOOK_URL_SLA_BREACH'),
 };
+
+// Public survey links. Defaults to the configured React origin and may be
+// overridden when emails must point at a different host (docs/custom domain).
+const surveyBaseUrl = optionalSecret('SURVEY_BASE_URL') || process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+if (!/^https?:\/\//i.test(surveyBaseUrl)) {
+  throw new Error('SURVEY_BASE_URL must be an http(s) URL');
+}
 
 module.exports = {
   port: Number(process.env.PORT || 5000),
@@ -71,6 +90,8 @@ module.exports = {
 
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   maxFileSizeMb: Number(process.env.MAX_FILE_SIZE_MB || 5),
+  // Profile photos are capped separately (and more tightly) than attachments.
+  avatarMaxSizeMb: positiveInt('AVATAR_MAX_SIZE_MB', 2),
 
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
 
@@ -79,6 +100,13 @@ module.exports = {
   webhookRetryCron: process.env.WEBHOOK_RETRY_CRON || '* * * * *',
   idempotencyCleanupCron: process.env.IDEMPOTENCY_CLEANUP_CRON || '17 4 * * *',
   idempotencyTtlHours: Number(process.env.IDEMPOTENCY_TTL_HOURS || 24),
+
+  // CSAT surveys
+  surveyBaseUrl: surveyBaseUrl.replace(/\/+$/, ''),
+  surveyTokenTtlHours: nonNegativeInt('SURVEY_TOKEN_TTL_HOURS', 168), // 0 = never expires
+  surveyReadRateLimit: positiveInt('SURVEY_READ_RATE_LIMIT', 30),
+  surveySubmitRateLimit: positiveInt('SURVEY_SUBMIT_RATE_LIMIT', 10),
+  surveyFeedbackMaxLength: positiveInt('SURVEY_FEEDBACK_MAX_LENGTH', 5000),
 
   shutdownTimeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS || 10000),
 };

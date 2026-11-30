@@ -33,17 +33,28 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('hd_token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  // Public pages (e.g. the token-based survey) carry their own credential.
+  // Sending a stale staff/customer JWT there would trigger the 401 redirect
+  // below and break an otherwise valid survey link.
+  const isPublic = Boolean(config.public);
+  if (!isPublic) {
+    const token = localStorage.getItem('hd_token');
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+  }
   return config;
 });
 
 api.interceptors.response.use(
   (r) => r,
   (err) => {
-    if (err.response?.status === 401) {
+    if (err.response?.status === 401 && !err.config?.public) {
       localStorage.removeItem('hd_token');
-      if (!window.location.pathname.startsWith('/login')) {
+      const path = window.location.pathname;
+      // A public survey link must work even if this browser still holds a
+      // stale staff JWT: AuthContext's /auth/me probe may return 401 here.
+      const publicPage = path === '/survey' || path.startsWith('/survey/')
+        || path === '/login' || path === '/signup';
+      if (!publicPage) {
         window.location.href = '/login';
       }
     }

@@ -1,3 +1,8 @@
+/** Admin has a settings page under its own section; other roles use the shared one. */
+export function settingsPath(role) {
+  return role === 'admin' ? '/admin/settings' : '/settings';
+}
+
 export const STATUSES = ['open', 'in_progress', 'waiting_on_customer', 'resolved', 'closed'];
 export const STATUS_TRANSITIONS = {
   open: ['in_progress'],
@@ -47,6 +52,12 @@ export const AUDIT_ACTION_LABEL = {
   sla_breached: 'SLA breached',
   survey_submitted: 'Survey submitted',
   auto_closed: 'Automatically closed',
+  'profile.updated': 'Profile updated',
+  'profile.password_changed': 'Password changed',
+  'profile.photo_updated': 'Profile photo changed',
+  'profile.photo_removed': 'Profile photo removed',
+  'profile.preferences_updated': 'Preferences updated',
+  'profile.sessions_revoked': 'Other sessions signed out',
 };
 
 export const WEBHOOK_STATUS_LABEL = {
@@ -64,6 +75,12 @@ export const AUDIT_ACTIONS = [
   'sla_breached',
   'survey_submitted',
   'auto_closed',
+  'profile.updated',
+  'profile.password_changed',
+  'profile.photo_updated',
+  'profile.photo_removed',
+  'profile.preferences_updated',
+  'profile.sessions_revoked',
 ];
 
 export const WEBHOOK_EVENT_TYPES = [

@@ -18,14 +18,20 @@ categories, SLA rules, API keys, webhooks and a full audit trail.
   thread; notes are agent/admin only.
 - **Attachments** — up to 2 files per ticket, magic-byte validated, stored
   under generated UUID names, downloaded only by ticket participants.
-- **Surveys** — one unguessable token per resolved ticket, single-use
-  submission through a key-protected public endpoint.
-- **Webhooks** — four event types, HMAC-SHA256 signed, queued with exponential
-  backoff retries and manual resend from the admin UI.
+- **CSAT surveys** — one 256-bit token per resolved ticket, a public no-login
+  survey page, Make.com email invitation, single-use submission, and admin
+  analytics with the CSAT score = (4★+5★ ÷ submitted) × 100.
+- **Webhooks** — five event types (including `ticket.survey_requested`),
+  HMAC-SHA256 signed, queued with exponential backoff retries and manual resend
+  from the admin UI.
 - **Audit log** — every change recorded with actor, old and new value.
 - **Idempotency** — `Idempotency-Key` support with atomic claims and a TTL sweep.
 - **Admin console** — metrics, agents, agent-categories, categories, SLA rules,
   API keys, webhook events, audit log.
+- **Account settings** — self-service profile photo (magic-byte validated),
+  personal details, verified password changes, notification/locale preferences,
+  per-account session timeout and "sign out other devices". Changes are scoped
+  to the signed-in user and reflected everywhere without a fresh login.
 
 ## Tech stack
 
@@ -58,7 +64,8 @@ helpdesk-lite/
 │       ├── middleware/       ← auth, roles, rate limits, idempotency, errors
 │       ├── modules/          ← one folder per resource (routes/controller/service)
 │       ├── services/         ← round-robin, SLA engine, webhooks, audit
-│       └── utils/            ← logger, pagination, password, tokens
+│       └── utils/            ← logger, pagination, password, tokens,
+│                               user projection, image validation
 └── frontend/
     ├── .env.example
     └── src/
@@ -66,7 +73,7 @@ helpdesk-lite/
         ├── components/       ← common UI + layout
         ├── context/          ← auth state
         ├── hooks/            ← useTickets, usePagination
-        ├── pages/            ← customer / agent / admin screens
+        ├── pages/            ← customer / agent / admin screens + Settings
         └── routes/           ← ProtectedRoute
 ```
 
@@ -112,8 +119,24 @@ Generate strong secrets (never commit them):
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
+For CSAT surveys, also set `WEBHOOK_URL_SURVEY_REQUESTED` to the Make.com
+webhook that emails the customer. Survey links are built as
+`<SURVEY_BASE_URL>/survey?token=<64-hex-token>`; when `SURVEY_BASE_URL` is blank
+the backend uses `CLIENT_ORIGIN`. Optional tuning variables:
+`SURVEY_TOKEN_TTL_HOURS` (default `168`, `0` = never), `SURVEY_READ_RATE_LIMIT`
+(30/min), `SURVEY_SUBMIT_RATE_LIMIT` (10/min) and `SURVEY_FEEDBACK_MAX_LENGTH`
+(5000).
+
 Every variable is documented inline in
-[`backend/.env.example`](backend/.env.example).
+[`backend/.env.example`](backend/.env.example). The currently deployed values
+are `CLIENT_ORIGIN=https://helpdesk-lite-ticket-management-sys.vercel.app` (so
+survey emails link to `https://helpdesk-lite-ticket-management-sys.vercel.app/survey?token=<token>`),
+all `WEBHOOK_URL_*` pointing at `https://hook.us2.make.com/vwfftu7b4tnctcbjja2pxe9r98cbg2rl`,
+and the frontend points at `https://helpdesk-lite-ticket-management-system-production.up.railway.app`
+(`frontend/.env.example`). Because every client helper uses paths like
+`/surveys/:token`, the deployed `VITE_API_BASE_URL` must end with `/api`
+(`https://helpdesk-lite-ticket-management-system-production.up.railway.app/api`);
+verify that Vercel environment value before relying on the survey page.
 
 ### Frontend
 
@@ -208,14 +231,15 @@ npm run dev      # http://localhost:5173
 
 ```bash
 cd backend
-npm test         # 97 unit tests + opt-in integration suite
+npm test         # 171 unit tests + opt-in integration suite
 npm run check    # syntax-check every file under src/, scripts/, test/
 ```
 
 Tests use Node's built-in runner — nothing extra to install.
 
 - **Unit tests** cover SLA calculations, status transitions, round-robin
-  selection, authorization/role rules, survey-token generation, pagination and
+  selection, authorization/role rules, survey tokens, CSAT validation,
+  duplicates/analytics, resolution webhooks, pagination and
   search validation, webhook signatures, backoff/retry, log redaction and
   error-handling status mapping. They run with **isolated configuration** and
   never read `backend/.env`.
@@ -257,7 +281,8 @@ truncates or modifies existing data.
    host or reverse proxy, forwarding `/api` to the backend.
 6. **Health check** — point your platform's health check at `GET /api/health`.
 7. **Uploads** — persist `backend/uploads/` (or your `UPLOAD_DIR`); it is
-   git-ignored and holds real user files.
+   git-ignored and holds ticket attachments plus profile photos under
+   `avatars/`.
 8. **Secrets** — inject them from your platform's secret store, not from a
    committed file.
 
@@ -269,7 +294,7 @@ truncates or modifies existing data.
 - [ ] `CLIENT_ORIGIN` exactly matches the deployed frontend origin
 - [ ] Every intended `WEBHOOK_URL_*` is non-blank (the log warns otherwise)
 - [ ] Platform health check wired to `/api/health`
-- [ ] `backend/uploads` on persistent storage
+- [ ] `backend/uploads` (including `avatars/`) on persistent storage
 - [ ] Development seed accounts disabled or re-passworded
 
 ---
@@ -283,14 +308,18 @@ truncates or modifies existing data.
   status of or take over tickets that are unassigned or already theirs;
   admins may take over any ticket. Admin endpoints require the `admin` role.
 - **Tokens are re-validated against the database on every request**, so
-  deactivating a user revokes access immediately.
+  deactivating a user, changing a password, hitting a per-account session limit
+  or signing out other devices revokes access immediately.
 - **Password policy** — minimum 8 characters, common passwords rejected;
   hashed with bcrypt (cost 10).
-- **Rate limiting** — 300 req/min globally, 10 req/min on login and signup.
+- **Rate limiting** — 300 req/min globally, 10 req/min on login, signup and
+  password changes.
 - **Uploads** — max 2 files, size-limited, extension **and** magic-byte
   checked, stored under server-generated UUID names. Downloads re-verify
   ownership and resolve the path inside the upload root (path-traversal
-  safe).
+  safe). Profile photos are capped at 2 MB, validated by MIME type **and**
+  magic bytes before anything touches disk, and served only to their owner
+  through an authenticated endpoint.
 - **SQL** — every query is parameterised. Search input is length-limited and
   LIKE wildcards are escaped.
 - **Errors** — 5xx responses return only `Internal server error`; SQL,
@@ -344,7 +373,7 @@ These need a human decision and are therefore **not** performed automatically:
    invalidates those links):
 
    ```sql
-   UPDATE surveys SET token = encode(gen_random_bytes(32), 'hex')
+   UPDATE ticket_surveys SET token = encode(gen_random_bytes(32), 'hex')
     WHERE submitted_at IS NULL AND token LIKE 'tok_%';
    ```
 

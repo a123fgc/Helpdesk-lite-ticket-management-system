@@ -199,6 +199,7 @@ function webhookEnvVar(eventType) {
     'ticket.created': 'WEBHOOK_URL_TICKET_CREATED',
     'ticket.status_changed': 'WEBHOOK_URL_STATUS_CHANGED',
     'ticket.resolved': 'WEBHOOK_URL_TICKET_RESOLVED',
+    'ticket.survey_requested': 'WEBHOOK_URL_SURVEY_REQUESTED',
     'ticket.sla_breach': 'WEBHOOK_URL_SLA_BREACH',
   };
   return map[eventType] || 'WEBHOOK_URL_*';
@@ -330,6 +331,21 @@ async function attemptDelivery(event) {
         WHERE id=$1`,
       [current.id]
     );
+    // Make.com has accepted the invitation -> record when the e-mail was
+    // handed off. Best-effort only: delivery already succeeded.
+    if (current.event_type === 'ticket.survey_requested' && current.payload?.survey_id) {
+      try {
+        await query(
+          `UPDATE ticket_surveys
+              SET email_sent_at=COALESCE(email_sent_at,NOW())
+            WHERE id=$1 AND email_sent_at IS NULL`,
+          [current.payload.survey_id]
+        );
+      } catch (err) {
+        logger.warn(`survey email_sent_at update failed: ${safeError(err)}`);
+      }
+    }
+
     logger.info(`webhook delivered ${current.event_type} (${res.status})`);
     return true;
   } catch (err) {

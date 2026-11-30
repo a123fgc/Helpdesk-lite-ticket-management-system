@@ -6,6 +6,8 @@ Source of truth: [`backend/src/db/migrations/`](../backend/src/db/migrations/)
 |---|---|
 | `001_init.sql` | Full initial schema (idempotent — safe to re-run) |
 | `002_indexes.sql` | Indexes for proven query patterns (additive only) |
+| `003_webhook_delivery_hardening.sql` | Webhook delivery claims and retry hardening |
+| `004_profile_settings.sql` | Profile, preferences, photo metadata and session versioning |
 
 Apply with `npm run migrate` from `backend/`. Applied files are recorded in
 `_migrations` and skipped on later runs.
@@ -22,7 +24,7 @@ users ─┬─< tickets >── categories ──< agent_categories >── use
        │      ├──< attachments         └── last_assigned_agent_id → users
        │      ├──< messages
        │      ├──< notes
-       │      ├──< surveys        (1:1, UNIQUE ticket_id)
+       │      ├──< ticket_surveys (1:1, UNIQUE ticket_id; `surveys` legacy view)
        │      ├──< webhook_events (ON DELETE SET NULL)
        │      └──< audit_log      (ON DELETE CASCADE)
        │
@@ -50,9 +52,19 @@ Every account, all three roles.
 | `full_name` | VARCHAR(150) | NOT NULL |
 | `role` | VARCHAR(20) | NOT NULL, `CHECK (role IN ('admin','agent','customer'))` |
 | `is_active` | BOOLEAN | NOT NULL DEFAULT `TRUE` (deactivated users cannot authenticate) |
+| `username` | VARCHAR(50) | Optional, display-only; unique case-insensitively when present |
+| `phone`, `job_title` | VARCHAR(50) / VARCHAR(120) | Optional contact details |
+| `bio` | TEXT | Optional short biography |
+| `avatar_path`, `avatar_mime_type` | VARCHAR(255) / VARCHAR(100) | Optional profile photo stored under `UPLOAD_DIR/avatars` |
+| `timezone`, `locale` | VARCHAR(100) / VARCHAR(20) | NOT NULL DEFAULT `'UTC'` / `'en'` |
+| `email_notifications`, `notify_ticket_assigned`, `notify_ticket_message`, `notify_sla_breach` | BOOLEAN | NOT NULL DEFAULT `TRUE` |
+| `weekly_digest` | BOOLEAN | NOT NULL DEFAULT `FALSE` |
+| `session_timeout_minutes` | INTEGER | NOT NULL DEFAULT `0` (workspace default); otherwise 5–10080 |
+| `token_version` | INTEGER | NOT NULL DEFAULT `0`; bumped on password change / session revocation |
 | `created_at`, `updated_at` | TIMESTAMPTZ | NOT NULL DEFAULT `NOW()` |
 
-Index: `idx_users_role (role)`.
+Indexes: `idx_users_role (role)`, partial unique `idx_users_username_lower`,
+partial `idx_users_email_active`.
 
 ### `categories`
 Ticket categories; also stores the round-robin cursor.
@@ -158,27 +170,37 @@ Internal notes — visible to agents and admins only, never to customers.
 
 Index: `idx_notes_ticket (ticket_id, created_at)`.
 
-### `surveys`
-Exactly one row per ticket, created when a ticket is resolved.
+### `ticket_surveys` (CSAT)
+Exactly one row per ticket, created on the first transition to `resolved`.
+Migration `005_customer_satisfaction.sql` promoted the former `surveys` table
+(retaining all rows) and left a read/write-compatible **`surveys` view** with
+`comment` as an alias for `feedback`, so legacy SQL and Make.com payloads keep
+working.
 
 | Column | Type | Constraints |
 |---|---|---|
 | `id` | UUID | PK |
-| `ticket_id` | UUID | FK → `tickets(id)` ON DELETE CASCADE, **UNIQUE** (1:1) |
-| `rating` | INTEGER | `CHECK (rating BETWEEN 1 AND 5)`, nullable until submitted |
-| `comment` | TEXT | nullable |
-| `token` | VARCHAR(255) | **UNIQUE NOT NULL** — 64 hex chars from `crypto.randomBytes(32)` |
+| `ticket_id` | UUID | FK → `tickets(id)` ON DELETE CASCADE, **UNIQUE NOT NULL** (1:1) |
+| `customer_id` | UUID | FK → `users(id)` ON DELETE SET NULL, backfilled from ticket creator |
+| `rating` | INTEGER | `CHECK (rating BETWEEN 1 AND 5)`, nullable until submitted; required when `submitted_at` is set |
+| `feedback` | TEXT | optional customer feedback, max 5000 chars; `comment` alias in the legacy view |
+| `comment` | TEXT | legacy column retained for compatibility |
+| `token` | VARCHAR(255) | **UNIQUE NOT NULL** — 64 lowercase hex chars (256 bits) from `crypto.randomBytes(32)` |
+| `expires_at` | TIMESTAMPTZ | nullable, default `NOW() + SURVEY_TOKEN_TTL_HOURS` (168h; `0` disables expiry) |
+| `email_sent_at` | TIMESTAMPTZ | nullable; set once Make.com accepts the `ticket.survey_requested` event |
 | `submitted_at` | TIMESTAMPTZ | nullable (`NULL` = not yet answered; a second submission is refused) |
-| `created_at` | TIMESTAMPTZ | NOT NULL DEFAULT `NOW()` |
+| `created_at`, `updated_at` | TIMESTAMPTZ | NOT NULL DEFAULT `NOW()`; updated by `trg_ticket_surveys_updated` |
 
-Indexes: `idx_surveys_ticket (ticket_id)` plus the implicit unique indexes on
-`ticket_id` and `token`.
+Indexes: `idx_ticket_surveys_customer (customer_id, created_at DESC)`,
+`idx_ticket_surveys_submitted (submitted_at DESC)`, partial
+`idx_ticket_surveys_pending (created_at) WHERE submitted_at IS NULL`, plus the
+implicit unique indexes on `ticket_id` and `token`, and the legacy
+`idx_surveys_ticket` index.
 
-> **Token migration.** Rows created before the fix still hold legacy
-> `tok_<ticket-uuid>` tokens. They remain valid so links already emailed keep
-> working; rotating them would break those links. New surveys always get a
-> secure token. See “Manual actions” in the root README for the optional
-> rotation script.
+> **Legacy tokens.** Old `tok_<ticket-uuid>` links remain valid so emails
+> already sent do not break. Migration 005 generated secure 64-hex tokens for
+> rows with a missing/empty token; rotating tokens of still-pending legacy
+> surveys is an optional manual action (see README).
 
 ### `api_keys`
 Admin-managed keys for the public API. Stored **hashed** (SHA-256); the raw
@@ -203,7 +225,7 @@ Outbound delivery log **and** retry queue.
 | Column | Type | Constraints |
 |---|---|---|
 | `id` | UUID | PK |
-| `event_type` | VARCHAR(50) | NOT NULL, `CHECK IN ('ticket.created','ticket.status_changed','ticket.resolved','ticket.sla_breach')` |
+| `event_type` | VARCHAR(50) | NOT NULL, `CHECK IN ('ticket.created','ticket.status_changed','ticket.resolved','ticket.survey_requested','ticket.sla_breach')` |
 | `ticket_id` | UUID | FK → `tickets(id)` **ON DELETE SET NULL** (event history survives ticket deletion) |
 | `payload` | JSONB | NOT NULL |
 | `target_url` | TEXT | NOT NULL |
@@ -268,7 +290,7 @@ Managed by `src/db/migrate.js`, not by a migration file.
 ## Triggers
 
 `set_updated_at()` — `BEFORE UPDATE` on `users`, `tickets`, `sla_rules`,
-`webhook_events`; sets `NEW.updated_at = NOW()`.
+`webhook_events`, `ticket_surveys`; sets `NEW.updated_at = NOW()`.
 
 Recreated idempotently by `DROP TRIGGER IF EXISTS` + `CREATE TRIGGER` in
 `001_init.sql`, so re-running the migration never fails on an existing trigger.
