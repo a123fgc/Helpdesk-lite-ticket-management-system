@@ -27,7 +27,7 @@ async function main() {
     await client.query('BEGIN');
 
     // wipe (order matters)
-    await client.query(`TRUNCATE idempotency_keys, audit_log, webhook_events, surveys, notes, messages,
+    await client.query(`TRUNCATE idempotency_keys, audit_log, webhook_events, ticket_surveys, notes, messages,
                         attachments, tickets, agent_categories, sla_rules, categories, api_keys, users
                         RESTART IDENTITY CASCADE`);
 
@@ -181,9 +181,9 @@ async function main() {
       // survey for resolved/closed
       if (status === 'resolved' || status === 'closed') {
         await client.query(
-          `INSERT INTO surveys(ticket_id,rating,comment,token,submitted_at)
-           VALUES ($1,$2,$3,$4,$5)`,
-          [t.id, randInt(1, 5), 'Overall fine.', generateSurveyToken(), new Date()]
+          `INSERT INTO ticket_surveys(ticket_id,customer_id,rating,feedback,comment,token,submitted_at,email_sent_at)
+           VALUES ($1,$2,$3,$4,$4,$5,$6,$6)`,
+          [t.id, createdBy, randInt(1, 5), 'Overall fine.', generateSurveyToken(), new Date()]
         );
       }
     }

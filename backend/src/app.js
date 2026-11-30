@@ -5,7 +5,7 @@ const morgan = require('morgan');
 
 const env = require('./config/env');
 const { query } = require('./config/db');
-const { globalLimiter, authLimiter } = require('./middleware/rateLimits');
+const { globalLimiter, authLimiter, surveySubmitLimiter } = require('./middleware/rateLimits');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -48,6 +48,12 @@ app.use('/api/auth/login',  authLimiter);
 app.use('/api/auth/signup', authLimiter);
 
 app.use('/api/auth',       require('./modules/auth/auth.routes'));
+// Password changes verify an existing credential, so they get the same
+// brute-force protection as login/signup.
+app.use('/api/profile/password', authLimiter);
+// Legacy Make.com survey callback: rate-limited like the public survey routes.
+app.use('/api/public/survey', surveySubmitLimiter);
+app.use('/api/profile',    require('./modules/profile/profile.routes'));
 app.use('/api/users',      require('./modules/users/users.routes'));
 app.use('/api/tickets',    require('./modules/tickets/tickets.routes'));
 app.use('/api/messages',   require('./modules/messages/messages.routes'));
@@ -56,6 +62,10 @@ app.use('/api/categories', require('./modules/categories/categories.routes'));
 app.use('/api/sla',        require('./modules/sla/sla.routes'));
 app.use('/api/webhooks',   require('./modules/webhooks/webhooks.routes'));
 app.use('/api/audit',      require('./modules/audit/audit.routes'));
+// CSAT: public token routes and admin reporting share one service. Mounted
+// before /api/admin so the admin router's own role guard is not duplicated.
+app.use('/api/surveys',    require('./modules/surveys/public.routes'));
+app.use('/api/admin/surveys', require('./modules/surveys/admin.routes'));
 app.use('/api/admin',      require('./modules/admin/admin.routes'));
 app.use('/api/public',     require('./modules/public/public.routes'));
 

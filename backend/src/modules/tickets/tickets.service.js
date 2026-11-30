@@ -1,4 +1,6 @@
-const { query } = require('../../config/db');
+const db = require('../../config/db');
+// Live reference so tests can stub database behaviour without a real DB.
+const query = (text, params) => db.query(text, params);
 const env = require('../../config/env');
 const fs = require('fs');
 const path = require('path');
@@ -7,7 +9,11 @@ const { computeSla } = require('../../services/slaEngine');
 const { queueWebhook } = require('../../services/webhookSender');
 const { audit } = require('../../services/auditLog');
 const { paginate, sanitizeSearch } = require('../../utils/paginate');
-const { generateSurveyToken } = require('../../utils/tokens');
+const logger = require('../../utils/logger');
+const {
+  ensureSurveyForResolution,
+  surveyWebhookMeta,
+} = require('../surveys/surveys.service');
 
 const ALLOWED_STATUSES = ['open','in_progress','waiting_on_customer','resolved','closed'];
 const VALID_TRANSITIONS = {
@@ -279,6 +285,10 @@ async function changeStatus({ user, id, newStatus }) {
   if (!canManageTicket(user, old)) {
     const e = new Error('This ticket is assigned to another agent'); e.status = 403; throw e;
   }
+  // Agents follow the documented workflow; admins may set any status.
+  if (user.role !== 'admin' && !isValidTransition(old.status, newStatus)) {
+    const e = new Error('Invalid status transition'); e.status = 400; throw e;
+  }
 
   const resolvedAt = newStatus === 'resolved' ? (old.resolved_at || new Date()) : null;
   const closedAt = newStatus === 'closed' ? (old.closed_at || new Date()) : null;
@@ -307,20 +317,46 @@ async function changeStatus({ user, id, newStatus }) {
     });
   }
   if (statusChanged && newStatus === 'resolved') {
-    // cryptographically secure, unguessable survey token
-    const token = generateSurveyToken();
-    await query(
-      `INSERT INTO surveys(ticket_id,token) VALUES ($1,$2)
-       ON CONFLICT (ticket_id) DO NOTHING`,
-      [ticket.id, token]
-    );
+    // Survey creation is best-effort: a survey/webhook problem must never
+    // undo a ticket resolution that has already been committed.
+    let survey = null;
+    try {
+      survey = await ensureSurveyForResolution(ticket);
+    } catch (err) {
+      logger.warn(`survey creation failed for ticket ${ticket.id}: ${err.message}`);
+    }
+
+    // Keep the existing integration working: it still gets ticket.resolved
+    // with the token that is actually stored in the database.
     await queueWebhook('ticket.resolved', ticket, {
-      survey_token: token,
+      ...(survey ? { survey_token: survey.token } : {}),
       from: old.status,
       to: newStatus,
       actor: user.sub,
       actor_name: actorLabel(user),
     });
+
+    // New, dedicated CSAT event for Make.com -> customer email. Exactly one
+    // invitation per ticket: re-resolution reuses the row but skips the mail.
+    if (survey && survey.created) {
+      let customer = {};
+      try {
+        customer = (await query(
+          'SELECT id,full_name,email FROM users WHERE id=$1', [ticket.created_by]
+        )).rows[0] || {};
+      } catch (err) {
+        logger.warn(`survey customer lookup failed for ticket ${ticket.id}: ${err.message}`);
+      }
+      await queueWebhook('ticket.survey_requested', ticket,
+        surveyWebhookMeta({
+          survey,
+          ticket,
+          customer,
+          from: old.status,
+          actor: user.sub,
+          actorName: actorLabel(user),
+        }));
+    }
   }
   return ticket;
 }

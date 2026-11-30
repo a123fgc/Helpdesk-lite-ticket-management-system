@@ -1,4 +1,6 @@
 const svc = require('./auth.service');
+const { query } = require('../../config/db');
+const { PROFILE_COLUMNS, publicUser } = require('../../utils/user');
 
 exports.signup = async (req, res, next) => {
   try {
@@ -20,10 +22,9 @@ exports.login = async (req, res, next) => {
 
 exports.me = async (req, res, next) => {
   try {
-    const { query } = require('../../config/db');
     const { rows } = await query(
-      'SELECT id,email,full_name,role,created_at FROM users WHERE id=$1', [req.user.sub]
+      `SELECT ${PROFILE_COLUMNS} FROM users WHERE id=$1 AND is_active=TRUE`, [req.user.sub]
     );
-    res.json(rows[0]);
+    res.json(publicUser(rows[0]));
   } catch (e) { next(e); }
 };

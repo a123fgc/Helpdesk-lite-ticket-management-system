@@ -33,7 +33,9 @@ immediately even while the token is still unexpired.
 | Scope | Limit |
 |---|---|
 | Global, every endpoint | 300 requests / minute / IP |
-| `POST /api/auth/login`, `POST /api/auth/signup` | 10 requests / minute / IP |
+| `POST /api/auth/login`, `POST /api/auth/signup`, `PATCH /api/profile/password` | 10 requests / minute / IP |
+| Public survey read (`GET /api/surveys/:token`) | 30 requests / minute / IP (`SURVEY_READ_RATE_LIMIT`) |
+| Public survey submit (`POST /api/surveys/:token/submit`, `POST /api/public/survey`) | 10 requests / minute / IP (`SURVEY_SUBMIT_RATE_LIMIT`) |
 
 Set `TRUST_PROXY` on the backend when it runs behind a reverse proxy, otherwise
 all requests appear to come from the proxy's IP.
@@ -92,7 +94,29 @@ Response envelope:
 |---|---|---|---|
 | POST | `/auth/signup` | none (rate-limited) | `{full_name, email, password}` → `201 {user, token}`. Always creates a **customer**. Password must be ≥ 8 characters and not a common password. |
 | POST | `/auth/login` | none (rate-limited) | `{email, password}` → `{user, token}` |
-| GET | `/auth/me` | JWT | Current user (`id, email, full_name, role, created_at`) |
+| GET | `/auth/me` | JWT | Current user with profile fields and `preferences` (never `password_hash`) |
+
+### Profile & account settings (`/profile`)
+
+All endpoints are **self-scoped**: the user id comes from the JWT, never from
+the request body. No role can read or change another account. `PATCH
+/profile/password` uses the strict auth limiter.
+
+| Method | Path | Auth | Body / notes |
+|---|---|---|---|
+| GET | `/profile` | JWT | Full profile + preferences |
+| PATCH | `/profile` | JWT | `{full_name?, email?, username?, phone?, job_title?, bio?}`. Optional fields accept `""`/`null` to clear. Responds `{user, token}` — the token keeps the caller signed in with fresh claims. |
+| PATCH | `/profile/preferences` | JWT | `{email_notifications?, notify_ticket_assigned?, notify_ticket_message?, notify_sla_breach?, weekly_digest?, timezone?, locale?, session_timeout_minutes?}`. `session_timeout_minutes` is `0` for the workspace default or 5–10080 minutes. |
+| PATCH | `/profile/password` | JWT (rate-limited) | `{current_password, new_password, confirm_password}`. Verifies the current password, applies the normal password policy, bumps `token_version` and returns a fresh `{token}` for this device. |
+| GET | `/profile/photo` | JWT | Streams the caller's photo (`image/jpeg`, `image/png`, `image/gif` or `image/webp`), `Cache-Control: private, no-store`. `404` when none is set. |
+| PUT | `/profile/photo` | JWT | `multipart/form-data`, field `photo`. Max 2 MB; extension, MIME type and magic bytes must agree. Old file is deleted. |
+| DELETE | `/profile/photo` | JWT | Removes the photo (idempotent). |
+| POST | `/profile/sessions/revoke-others` | JWT | Bumps `token_version` so all other tokens stop working; returns a fresh `{token}` for the current device. |
+
+Tokens carry a `ver` claim. `authRequired` compares it with the user's
+`token_version` on every request, so password changes and session revocation
+take effect immediately without rotating `JWT_SECRET` for everyone. Tokens
+issued before this feature (no `ver` claim) count as version 0.
 
 ### Tickets
 
@@ -230,9 +254,68 @@ Example row:
 }
 ```
 
+### CSAT surveys
+
+Surveys are created automatically (one per ticket) on the first transition to
+`resolved`. The token is a 64-character lowercase hex string (256 bits); no
+login is required to view or answer a survey.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/surveys/:token` | public (token only) | Survey question, ticket number, status, expiry. Never returns the token, customer email or ticket contents. `404` invalid token, `410` expired. |
+| POST | `/surveys/:token/submit` | public (token only) | Body `{ "rating": 1–5, "feedback": "optional" }`. Rate-limited. |
+| GET | `/admin/surveys` | admin | Filters: `status` (`pending`/`submitted`/`expired`), `rating` (1–5), `search` (ticket number/name/email), `date_from`, `date_to`, plus `page`/`limit`. Tokens are never returned. |
+| GET | `/admin/surveys/analytics` | admin | CSAT overview — see below. |
+| GET | `/admin/surveys/:id` | admin | One survey's details without the token. |
+
+Successful submit and duplicate responses both return HTTP `200`:
+
+```json
+// first submission
+{ "survey": { "id": "…", "ticket_number": 42, "status": "submitted", "rating": 4 } }
+
+// second submission — the stored answer is returned, never overwritten
+{ "already_submitted": true, "survey": { "…": "…" } }
+```
+
+Validation: `rating` must be an integer from 1 to 5, `feedback` is optional,
+trimmed and limited to `SURVEY_FEEDBACK_MAX_LENGTH` (default 5000) characters.
+Submitting an expired link returns `410`. One survey per ticket is enforced by
+a unique constraint and the update is atomic, so concurrent requests cannot
+record two answers.
+
+`GET /admin/surveys/analytics` returns:
+
+```json
+{
+  "average_rating": 4.25,
+  "total_submitted": 4,
+  "pending": 6,
+  "expired": 1,
+  "csat_percentage": 75,
+  "distribution": [
+    { "rating": 1, "count": 1, "percentage": 25 },
+    { "rating": 2, "count": 0, "percentage": 0 },
+    { "rating": 3, "count": 0, "percentage": 0 },
+    { "rating": 4, "count": 2, "percentage": 50 },
+    { "rating": 5, "count": 1, "percentage": 25 }
+  ],
+  "recent_feedback": [
+    { "id": "…", "ticket_number": 42, "customer_name": "Jane Customer", "rating": 5, "feedback": "Great!", "submitted_at": "…" }
+  ]
+}
+```
+
+**CSAT formula:** `(4-star + 5-star responses ÷ total submitted responses) × 100`,
+rounded to two decimals (`0` when there are no responses).
+
 ### Public API (Make.com and other integrations)
 
 #### `POST /api/public/survey`
+
+Legacy adapter, retained for existing Make.com scenarios. The token-based
+endpoint above is preferred for new forms; both share identical validation and
+single-submission semantics.
 
 Headers:
 
@@ -245,7 +328,7 @@ Content-Type: application/json
 Body:
 
 ```json
-{ "token": "<64-hex survey token>", "rating": 5, "comment": "optional" }
+{ "token": "<64-hex survey token>", "rating": 5, "feedback": "optional", "comment": "legacy alias" }
 ```
 
 Responses:
@@ -256,11 +339,13 @@ Responses:
 | `200` | Already answered: `{"already_submitted": true, "survey": {...}}` |
 | `400` | Missing token, or `rating` outside 1–5, or missing `Idempotency-Key` |
 | `401` | Missing or invalid API key |
-| `404` | Token does not exist |
+| `404` | Token does not exist or is malformed |
+| `410` | Survey link has expired (`SURVEY_TOKEN_TTL_HOURS`) |
 | `409` | Same `Idempotency-Key` is currently being processed |
 
-`rating` must be an integer 1–5. Each survey can be submitted **once**;
-subsequent calls return the stored result rather than overwriting it.
+`rating` must be an integer 1–5. `feedback` is optional and `comment` is
+accepted as a legacy alias. Each survey can be submitted **once**; subsequent
+calls return the stored result rather than overwriting it.
 
 ---
 
@@ -273,7 +358,8 @@ Configured through `WEBHOOK_URL_*` in `backend/.env` — see
 |---|---|---|
 | `ticket.created` | `WEBHOOK_URL_TICKET_CREATED` | A ticket is created |
 | `ticket.status_changed` | `WEBHOOK_URL_STATUS_CHANGED` | Status changes, including self-assignment that flips `open` → `in_progress` and auto-close |
-| `ticket.resolved` | `WEBHOOK_URL_TICKET_RESOLVED` | Status becomes `resolved`; payload includes `survey_token` |
+| `ticket.resolved` | `WEBHOOK_URL_TICKET_RESOLVED` | Status becomes `resolved`; payload includes the stored `survey_token` (backwards compatible) |
+| `ticket.survey_requested` | `WEBHOOK_URL_SURVEY_REQUESTED` | First resolution of a ticket — the CSAT invitation email is sent by Make.com. Payload includes customer name/email, token and the complete survey URL. |
 | `ticket.sla_breach` | `WEBHOOK_URL_SLA_BREACH` | The SLA scan first detects a breach |
 
 **If a variable is blank the event is not queued**, and an explicit warning is
@@ -327,10 +413,21 @@ for idempotency and automation; `actor_name` is the human-readable label for
 "Updated By" fields. Manual changes include both; system events use
 `actor: "system"` and `actor_name: "System"`.
 
-Event-specific extra fields: `survey_token` (`ticket.resolved`), `reason` /
-`sla_response_due_at` / `sla_resolve_due_at` (`ticket.sla_breach`). The ticket
-payload also includes best-effort enrichment fields (`created_by_name`,
-`created_by_email`, `assigned_to_name`, `category_name`) for automation consumers.
+Event-specific extra fields:
+
+- `ticket.resolved` — `survey_token` (the token actually stored in the database)
+- `ticket.survey_requested` — `survey_id`, `survey_token`, `survey_url`, `customer`
+  (`id`, `name`, `email`), `from`, `to`, `actor`, `actor_name`. The URL format is
+  `<SURVEY_BASE_URL>/survey?token=<64-hex-token>`; with the currently deployed
+  backend (`CLIENT_ORIGIN=https://helpdesk-lite-ticket-management-sys.vercel.app`)
+  it is `https://helpdesk-lite-ticket-management-sys.vercel.app/survey?token=<token>`.
+- `ticket.sla_breach` — `reason`, `sla_response_due_at`, `sla_resolve_due_at`
+
+The ticket payload also includes best-effort enrichment fields
+(`created_by_name`, `created_by_email`, `assigned_to_name`, `category_name`) for
+automation consumers. The admin webhook log deep-redacts any key matching
+`token|apikey|api_key|secret|signature|survey_url|password|authorization`, so
+the invitation link is never visible in the UI.
 
 ### Verifying the signature
 

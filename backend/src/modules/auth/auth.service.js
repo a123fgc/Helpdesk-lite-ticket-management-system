@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const { query } = require('../../config/db');
 const env = require('../../config/env');
 const { assertValidPassword } = require('../../utils/password');
+const { publicUser } = require('../../utils/user');
 
 async function signup({ email, password, full_name }) {
   assertValidPassword(password);
@@ -14,10 +15,10 @@ async function signup({ email, password, full_name }) {
   // signup always creates a customer
   const { rows } = await query(
     `INSERT INTO users(email,password_hash,full_name,role)
-     VALUES ($1,$2,$3,'customer') RETURNING id,email,full_name,role,created_at`,
+     VALUES ($1,$2,$3,'customer') RETURNING *`,
     [email, hash, full_name]
   );
-  return { user: rows[0], token: issue(rows[0]) };
+  return { user: publicUser(rows[0]), token: issue(rows[0]) };
 }
 
 async function login({ email, password }) {
@@ -29,18 +30,26 @@ async function login({ email, password }) {
   const ok = await bcrypt.compare(password, user.password_hash);
   if (!ok) { const err = new Error('Invalid credentials'); err.status = 401; throw err; }
 
-  return {
-    user: { id: user.id, email: user.email, full_name: user.full_name, role: user.role },
-    token: issue(user),
-  };
+  return { user: publicUser(user), token: issue(user) };
 }
 
+/**
+ * `ver` lets a password change or "sign out other devices" invalidate older
+ * tokens without rotating JWT_SECRET for every user. Tokens issued before
+ * this feature have no `ver` claim and are treated as version 0.
+ */
 function issue(user) {
   return jwt.sign(
-    { sub: user.id, role: user.role, email: user.email, name: user.full_name },
+    {
+      sub: user.id,
+      role: user.role,
+      email: user.email,
+      name: user.full_name,
+      ver: Number(user.token_version) || 0,
+    },
     env.jwtSecret,
     { expiresIn: env.jwtExpiresIn }
   );
 }
 
-module.exports = { signup, login };
+module.exports = { signup, login, issue };

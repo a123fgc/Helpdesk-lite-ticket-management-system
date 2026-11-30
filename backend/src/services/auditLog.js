@@ -1,4 +1,7 @@
-const { query } = require('../config/db');
+const db = require('../config/db');
+
+// Live reference so tests can stub writes without a database connection.
+const query = (text, params) => db.query(text, params);
 
 async function audit({ ticketId, actorId, actorRole, action, oldValue, newValue }) {
   await query(

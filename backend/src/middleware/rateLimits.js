@@ -30,4 +30,25 @@ const authLimiter = rateLimit({
   message: { error: 'Too many authentication attempts, please try again shortly' },
 });
 
-module.exports = { globalLimiter, authLimiter };
+/**
+ * Public survey endpoints are unauthenticated: the only credential is the
+ * high-entropy token in the URL. IP-keyed limits stop guessing/flooding, while
+ * the token itself still gates access to a specific survey.
+ */
+const surveyReadLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: env.surveyReadRateLimit,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many survey requests, please try again shortly' },
+});
+
+const surveySubmitLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: env.surveySubmitRateLimit,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many survey submissions, please try again shortly' },
+});
+
+module.exports = { globalLimiter, authLimiter, surveyReadLimiter, surveySubmitLimiter };

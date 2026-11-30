@@ -7,15 +7,28 @@ const { paginate } = require('../../utils/paginate');
  * the payload can contain a survey token, and legacy `last_error` values may
  * embed a URL. Return a safe projection instead of raw rows.
  */
+const SECRET_KEY = /token|apikey|api_key|secret|signature|survey_url|password|authorization/i;
+
+/** Deep redaction: survey tokens and their URLs may be nested in the payload. */
+function redactPayload(value) {
+  if (Array.isArray(value)) return value.map(redactPayload);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [
+        key,
+        SECRET_KEY.test(key) ? '[redacted]' : redactPayload(child),
+      ])
+    );
+  }
+  return value;
+}
+
 function safeRow(row) {
   if (!row) return null;
   const out = { ...row, target_url: redactUrl(row.target_url) };
   out.last_error = row.last_error ? safeError({ message: String(row.last_error) }) : null;
   if (out.payload && typeof out.payload === 'object') {
-    out.payload = JSON.parse(JSON.stringify(out.payload));
-    for (const key of Object.keys(out.payload)) {
-      if (/token|apikey|api_key|secret|signature/i.test(key)) out.payload[key] = '[redacted]';
-    }
+    out.payload = redactPayload(JSON.parse(JSON.stringify(out.payload)));
   }
   out.eligible_for_resend = row.status === 'failed';
   return out;
@@ -53,4 +66,4 @@ async function resend(id) {
   return resendEvent(id);
 }
 
-module.exports = { list, get, resend };
+module.exports = { list, get, resend, redactPayload, safeRow };

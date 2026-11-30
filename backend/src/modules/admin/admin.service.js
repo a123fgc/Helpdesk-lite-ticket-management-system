@@ -58,7 +58,7 @@ async function dashboardMetrics() {
   // average satisfaction
   const sat = (await query(
     `SELECT COALESCE(AVG(rating),0) AS avg_rating, COUNT(*)::int AS n
-       FROM surveys WHERE rating IS NOT NULL`
+       FROM ticket_surveys WHERE rating IS NOT NULL`
   )).rows[0];
 
   // workload per agent
