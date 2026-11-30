@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
 import PageHeader from '../../components/common/PageHeader';
 import Alert from '../../components/common/Alert';
@@ -13,7 +14,11 @@ const INITIAL_FILTERS = {
 };
 
 export default function TicketQueue() {
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => ({
+    ...INITIAL_FILTERS,
+    mine: searchParams.get('mine') === 'true' ? 'true' : '',
+  }));
   const { data, page, limit, total, loading, error, reload } = useTickets(filters);
 
   return (

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import TicketStatusBadge from './TicketStatusBadge';
 import TicketCard from './TicketCard';
 import EmptyState from '../common/EmptyState';
-import { fmtDate } from '../../utils/format';
+import { fmtCustomerName, fmtCustomerUpdate, fmtDate, fmtRequestSubject } from '../../utils/format';
 import { useAuth } from '../../context/AuthContext';
 
 export default function TicketList({
@@ -15,6 +15,7 @@ export default function TicketList({
   emptyAction,
 }) {
   const { user } = useAuth();
+  const isCustomer = user?.role === 'customer';
 
   if (!tickets || tickets.length === 0) {
     return <EmptyState title={emptyTitle} message={emptyMessage} action={emptyAction} />;
@@ -30,6 +31,7 @@ export default function TicketList({
             to={`${basePath}/${ticket.id}`}
             showCustomer={showCustomer}
             showAssignee={showAssignee}
+            customerMode={isCustomer}
           />
         ))}
       </div>
@@ -55,12 +57,16 @@ export default function TicketList({
                   <td className="font-mono text-xs text-ink-muted">{ticket.ticket_number}</td>
                   <td className="max-w-sm">
                     <Link to={`${basePath}/${ticket.id}`} className="font-medium text-ink transition hover:text-primary">
-                      {ticket.subject}
+                      {fmtRequestSubject(ticket.subject, ticket.ticket_number)}
                     </Link>
-                    {ticket.sla_breached && <span className="ml-2 text-xs font-semibold text-danger">SLA</span>}
+                    {isCustomer ? (
+                      <span className="ml-2 text-xs text-ink-muted">{fmtCustomerUpdate(ticket)}</span>
+                    ) : ticket.sla_breached ? (
+                      <span className="ml-2 text-xs font-semibold text-danger">SLA</span>
+                    ) : null}
                   </td>
                   <td className="text-ink-soft">{ticket.category_name}</td>
-                  {showCustomer && <td className="text-ink-soft">{ticket.created_by_name}</td>}
+                  {showCustomer && <td className="text-ink-soft">{fmtCustomerName(ticket.created_by_name)}</td>}
                   {showAssignee && (
                     <td className="text-ink-soft">
                       {ticket.assigned_to_name || <span className="text-ink-muted">Unassigned</span>}

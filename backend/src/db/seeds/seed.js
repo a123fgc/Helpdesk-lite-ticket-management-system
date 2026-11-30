@@ -63,11 +63,17 @@ async function main() {
       agents.push(r.rows[0].id);
     }
 
+    const customerNames = [
+      'Sarah Jenkins', 'Marcus Johnson', 'Priya Patel', 'Daniel Kim', 'Sofia Martinez',
+      'Ethan Brooks', 'Aisha Rahman', 'Lucas Weber', 'Grace Okafor', 'Noah Williams',
+      'Emma Laurent', 'Omar Haddad', 'Mia Thompson', 'Leo Nakamura', 'Chloe Dubois',
+      'Samir Khan', 'Isabella Rossi', 'Jack Anderson', 'Zoe Carter', 'Ryan Mitchell',
+    ];
     const customers = [];
-    for (let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= customerNames.length; i++) {
       const r = await client.query(
         `INSERT INTO users(email,password_hash,full_name,role) VALUES ($1,$2,$3,'customer') RETURNING id`,
-        [`customer${i}@helpdesk.test`, pw, `Customer ${i}`]
+        [`customer${i}@helpdesk.test`, pw, customerNames[i - 1]]
       );
       customers.push(r.rows[0].id);
     }
@@ -93,24 +99,24 @@ async function main() {
     // ── tickets ─────────────────────────────────────────────
     const statuses = ['open','in_progress','waiting_on_customer','resolved','closed'];
     const priorities = ['low','medium','high','urgent'];
-    const sampleSubjects = [
-      'Cannot log in to my account',
-      'Refund not received',
-      'App crashes on startup',
-      'Order delayed again',
-      'Invoice amount is wrong',
-      'Password reset link expired',
-      'Payment failed but charged',
-      'Feature request: dark mode',
-      'Getting 500 error on checkout',
-      'Wrong shipping address',
+    const sampleTickets = [
+      { subject: 'Order delayed — tracking not updating', category: 'Shipping' },
+      { subject: 'Unable to update billing email address', category: 'Billing' },
+      { subject: 'Two-factor authentication code not received', category: 'Account' },
+      { subject: 'Refund request for duplicate charge', category: 'Billing' },
+      { subject: 'Account verification documents pending', category: 'Account' },
+      { subject: 'Invoice download failing on Safari', category: 'Billing' },
+      { subject: 'Dark mode theme request', category: 'Technical' },
+      { subject: 'Checkout returns a 500 error', category: 'Technical' },
+      { subject: 'App crashes on startup after update', category: 'Technical' },
+      { subject: 'Wrong shipping address on my order', category: 'Shipping' },
     ];
     const sampleMsgs = [
-      'Hi, I need help with this.',
-      'Thanks, any update?',
-      'I have attached a screenshot.',
-      'This is still not resolved.',
-      'Great, that worked. Thank you!',
+      'Hi, I need a hand with this issue.',
+      'Any update? It is blocking our team.',
+      'I have attached a screenshot for reference.',
+      'This is still happening after the latest update.',
+      'That worked, thank you for the quick help!',
     ];
 
     const tickets = [];
@@ -119,7 +125,8 @@ async function main() {
       const priority = pick(priorities);
       const createdBy = pick(customers);
       const assignedTo = ['open'].includes(status) ? null : pick(agents);
-      const cat = pick(catIds);
+      const sample = pick(sampleTickets);
+      const cat = catIds[cats.indexOf(sample.category)];
       const createdAt = daysAgo(randInt(0, 30));
 
       const slaRow = (await client.query('SELECT * FROM sla_rules WHERE priority=$1', [priority])).rows[0];
@@ -142,7 +149,7 @@ async function main() {
           sla_breached,resolved_at,closed_at,created_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
         [
-          pick(sampleSubjects), 'Detailed description of the issue.', cat, priority, status,
+          sample.subject, `${sample.subject} — reported by the customer for follow-up.`, cat, priority, status,
           createdBy, assignedTo, responseDue, resolveDue, firstResponseAt,
           slaBreached, resolvedAt, closedAt, createdAt,
         ]
