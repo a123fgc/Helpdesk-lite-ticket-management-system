@@ -51,9 +51,9 @@ export default function Navbar({ onMenuClick }) {
       </div>
 
       {user && (
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <div className="hidden items-center gap-3 rounded-card border border-line bg-muted/70 px-2.5 py-1.5 sm:flex">
-            <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary-soft text-xs font-bold text-primary">
+        <div className="flex shrink-0 items-center gap-4 sm:gap-5">
+          <div className="hidden items-center gap-3 rounded-full border border-line bg-muted/70 py-1.5 pl-1.5 pr-4 sm:flex">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary">
               {initials(user.full_name)}
             </span>
             <div className="leading-tight">
@@ -61,6 +61,7 @@ export default function Navbar({ onMenuClick }) {
               <div className="text-[11px] font-medium capitalize tracking-wide text-ink-muted">{user.role}</div>
             </div>
           </div>
+          <span className="hidden h-8 w-px bg-line sm:block" aria-hidden="true" />
           <button
             type="button"
             onClick={handleLogout}

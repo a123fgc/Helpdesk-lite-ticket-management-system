@@ -9,7 +9,7 @@ import { DetailSkeleton } from '../../components/common/Skeleton';
 import TicketStatusBadge from '../../components/tickets/TicketStatusBadge';
 import TicketThread from '../../components/tickets/TicketThread';
 import { ticketsApi, messagesApi } from '../../api/endpoints';
-import { fmtDate } from '../../utils/format';
+import { fmtDate, fmtRequestSubject } from '../../utils/format';
 import { downloadAttachment } from '../../utils/downloadAttachment';
 
 export default function TicketDetail() {
@@ -97,9 +97,9 @@ export default function TicketDetail() {
               <div className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
                 Request #{ticket.ticket_number} <span className="mx-1">·</span> {ticket.category_name}
               </div>
-              <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight text-ink">{ticket.subject}</h1>
+              <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight text-ink">{fmtRequestSubject(ticket.subject, ticket.ticket_number)}</h1>
             </div>
-            <TicketStatusBadge status={ticket.status} priority={ticket.priority} sla={ticket.sla_breached} />
+            <TicketStatusBadge status={ticket.status} priority={ticket.priority} />
           </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-2 border-y border-line-soft py-3 text-xs text-ink-muted">

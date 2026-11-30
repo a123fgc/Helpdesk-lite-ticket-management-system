@@ -12,7 +12,7 @@ const NAV_GROUPS = {
     },
     {
       label: 'Actions',
-      links: [{ to: '/customer/tickets/new', label: 'New request', icon: 'plus' }],
+      links: [{ to: '/customer/tickets/new', label: 'New request', icon: 'plus', prominent: true }],
     },
   ],
   agent: [
@@ -127,10 +127,10 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
           </button>
         </div>
 
-        <nav aria-label="Main navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4 md:px-4 md:py-6">
+        <nav aria-label="Main navigation" className="flex-1 space-y-6 overflow-y-auto px-3 py-5 md:px-4 md:py-6">
           {groups.map((group) => (
             <div key={group.label}>
-              <div className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.16em] text-ink-muted">
+              <div className="mb-2.5 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-ink-muted">
                 {group.label}
               </div>
               <div className="flex flex-col gap-1">
@@ -140,19 +140,23 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
                     to={link.to}
                     end={link.end}
                     onClick={onClose}
-                    className={({ isActive }) => `group flex min-h-10 items-center gap-3 rounded-control px-2.5 text-sm font-medium transition-colors ${
+                    className={({ isActive }) => `group relative flex min-h-11 items-center gap-3 rounded-control px-3 text-sm font-medium transition-all duration-150 ${link.prominent ? 'rounded-full' : ''} ${
                       isActive
-                        ? 'bg-primary-soft text-primary'
-                        : 'text-ink-soft hover:bg-muted hover:text-ink'
+                        ? 'bg-primary-soft text-primary shadow-sm shadow-primary/5'
+                        : link.prominent
+                          ? 'border border-primary/20 bg-primary-soft/70 text-primary hover:bg-primary-soft hover:text-primary-hover'
+                          : 'text-ink-soft hover:bg-primary-soft/60 hover:text-ink'
                     }`}
                   >
                     {({ isActive }) => (
                       <>
-                        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${isActive ? 'bg-surface text-primary shadow-sm' : 'text-ink-muted group-hover:text-ink-soft'}`}>
+                        {isActive && (
+                          <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-primary" aria-hidden="true" />
+                        )}
+                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${isActive ? 'bg-surface text-primary shadow-sm' : link.prominent ? 'bg-surface text-primary ring-1 ring-primary/20' : 'bg-muted/70 text-ink-muted group-hover:bg-surface group-hover:text-primary'}`}>
                           <NavIcon name={link.icon} />
                         </span>
                         <span className="truncate">{link.label}</span>
-                        {isActive && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
                       </>
                     )}
                   </NavLink>
