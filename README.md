@@ -19,11 +19,13 @@ categories, SLA rules, API keys, webhooks and a full audit trail.
 - **Attachments** — up to 2 files per ticket, magic-byte validated, stored
   under generated UUID names, downloaded only by ticket participants.
 - **CSAT surveys** — one 256-bit token per resolved ticket, a public no-login
-  survey page, Make.com email invitation, single-use submission, and admin
+  survey page, a single Make.com resolution email that includes the survey
+  link (sent from `ticket.status_changed`), single-use submission, and admin
   analytics with the CSAT score = (4★+5★ ÷ submitted) × 100.
-- **Webhooks** — five event types (including `ticket.survey_requested`),
-  HMAC-SHA256 signed, queued with exponential backoff retries and manual resend
-  from the admin UI.
+- **Webhooks** — five event types, HMAC-SHA256 signed, queued with exponential
+  backoff retries and manual resend from the admin UI. The resolution email is
+  driven by `ticket.status_changed` (with `customer` and `survey_url` only when
+  `to = resolved`); `ticket.survey_requested` is legacy and no longer emitted.
 - **Audit log** — every change recorded with actor, old and new value.
 - **Idempotency** — `Idempotency-Key` support with atomic claims and a TTL sweep.
 - **Admin console** — metrics, agents, agent-categories, categories, SLA rules,
@@ -119,10 +121,12 @@ Generate strong secrets (never commit them):
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-For CSAT surveys, also set `WEBHOOK_URL_SURVEY_REQUESTED` to the Make.com
-webhook that emails the customer. Survey links are built as
-`<SURVEY_BASE_URL>/survey?token=<64-hex-token>`; when `SURVEY_BASE_URL` is blank
-the backend uses `CLIENT_ORIGIN`. Optional tuning variables:
+For CSAT surveys, set `WEBHOOK_URL_STATUS_CHANGED` to the Make.com webhook that
+sends the single resolution + survey email — the resolved `ticket.status_changed`
+payload contains `customer`, `survey_url`, `from` and `to`. Survey links are
+built as `<SURVEY_BASE_URL>/survey?token=<64-hex-token>`; when
+`SURVEY_BASE_URL` is blank the backend uses `CLIENT_ORIGIN`. Optional tuning
+variables:
 `SURVEY_TOKEN_TTL_HOURS` (default `168`, `0` = never), `SURVEY_READ_RATE_LIMIT`
 (30/min), `SURVEY_SUBMIT_RATE_LIMIT` (10/min) and `SURVEY_FEEDBACK_MAX_LENGTH`
 (5000).
@@ -231,7 +235,7 @@ npm run dev      # http://localhost:5173
 
 ```bash
 cd backend
-npm test         # 171 unit tests + opt-in integration suite
+npm test         # unit tests + opt-in integration suite
 npm run check    # syntax-check every file under src/, scripts/, test/
 ```
 

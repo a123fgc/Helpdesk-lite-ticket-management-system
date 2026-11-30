@@ -632,29 +632,41 @@ describe('API integration', opts, () => {
     assert.equal(rows[0].updated_at instanceof Date, true);
   });
 
-  it('queues one ticket.survey_requested event with the customer and survey URL', async () => {
+  it('queues one ticket.status_changed event with the customer and survey URL', async () => {
     const env = require('../src/config/env');
     const t = await createSurveyTicket('webhook');
-    const original = env.webhookUrls['ticket.survey_requested'];
-    env.webhookUrls['ticket.survey_requested'] = 'https://8.8.8.8/hook/make';
+    const originalStatusUrl = env.webhookUrls['ticket.status_changed'];
+    const originalSurveyUrl = env.webhookUrls['ticket.survey_requested'];
+    env.webhookUrls['ticket.status_changed'] = 'https://8.8.8.8/hook/status';
+    env.webhookUrls['ticket.survey_requested'] = 'https://8.8.8.8/hook/survey';
     try {
       assert.equal((await resolve(t)).status, 200);
       const { rows } = await pool.query(
         `SELECT event_type,payload FROM webhook_events
-          WHERE ticket_id=$1 AND event_type='ticket.survey_requested'`, [t.id]
+          WHERE ticket_id=$1 AND event_type='ticket.status_changed'`, [t.id]
       );
       assert.equal(rows.length, 1);
-      // The URL in the payload is deliberately not the internal target URL.
       const { rows: stored } = await pool.query('SELECT token FROM ticket_surveys WHERE ticket_id=$1', [t.id]);
       const payload = rows[0].payload;
-      assert.equal(payload.event, 'ticket.survey_requested');
+      assert.equal(payload.event, 'ticket.status_changed');
       assert.equal(payload.ticket.ticket_number, t.ticket_number);
-      assert.equal(payload.survey_token, stored[0].token);
+      assert.equal(payload.ticket.status, 'resolved');
+      assert.equal(payload.from, 'in_progress');
+      assert.equal(payload.to, 'resolved');
       assert.equal(payload.survey_url, `${env.surveyBaseUrl}/survey?token=${stored[0].token}`);
+      assert.equal(Object.hasOwn(payload, 'survey_token'), false);
+      assert.equal(payload.customer.id, customerA.id);
       assert.equal(payload.customer.name, customerA.full_name);
       assert.equal(payload.customer.email, customerA.email);
+
+      const { rows: legacy } = await pool.query(
+        `SELECT id FROM webhook_events
+          WHERE ticket_id=$1 AND event_type='ticket.survey_requested'`, [t.id]
+      );
+      assert.equal(legacy.length, 0, 'no separate survey email event');
     } finally {
-      env.webhookUrls['ticket.survey_requested'] = original;
+      env.webhookUrls['ticket.status_changed'] = originalStatusUrl;
+      env.webhookUrls['ticket.survey_requested'] = originalSurveyUrl;
     }
   });
 

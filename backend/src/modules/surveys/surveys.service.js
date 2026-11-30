@@ -199,6 +199,15 @@ async function ensureSurveyForResolution(ticket) {
   return existing ? { ...existing, created: false } : null;
 }
 
+/** Customer projection shared by the resolved webhook payloads. */
+function customerMeta(customer = {}, ticket) {
+  return {
+    id: customer.id || ticket?.created_by || null,
+    name: customer.full_name || customer.name || null,
+    email: customer.email || null,
+  };
+}
+
 /**
  * Event payload additions for `ticket.survey_requested`. Built from the stored
  * survey token (never a freshly generated one) so the emailed link and the
@@ -209,15 +218,30 @@ function surveyWebhookMeta({ survey, ticket, customer = {}, from = null, actor =
     survey_id: survey.id,
     survey_token: survey.token,
     survey_url: buildSurveyUrl(survey.token),
-    customer: {
-      id: customer.id || ticket?.created_by || null,
-      name: customer.full_name || customer.name || null,
-      email: customer.email || null,
-    },
+    customer: customerMeta(customer, ticket),
     from,
     to: 'resolved',
     actor,
     actor_name: actorName,
+  };
+}
+
+/**
+ * Additions to the EXISTING `ticket.status_changed` event when a ticket becomes
+ * resolved. Make.com sends the single resolution + CSAT email from this event,
+ * so the customer and the complete survey URL must be present in its payload.
+ *
+ * Built from the stored token (never a freshly generated one) so the emailed
+ * link always matches the database row, including after re-resolution. The raw
+ * token is deliberately not a separate field here: it is already part of
+ * `survey_url` and must not leak into more payloads than necessary.
+ * `survey_id` is included only so delivery can record `email_sent_at`.
+ */
+function resolvedStatusWebhookMeta({ survey, ticket, customer = {} }) {
+  return {
+    customer: customerMeta(customer, ticket),
+    survey_id: survey.id,
+    survey_url: buildSurveyUrl(survey.token),
   };
 }
 
@@ -373,7 +397,7 @@ async function analytics() {
 module.exports = {
   QUESTION, SECURE_TOKEN, LEGACY_TOKEN,
   isValidToken, buildSurveyUrl, parseRating, parseFeedback, statusOf,
-  toPublicSurvey, toAdminSurvey, surveyWebhookMeta,
+  toPublicSurvey, toAdminSurvey, surveyWebhookMeta, resolvedStatusWebhookMeta,
   getByToken, submitSurvey, ensureSurveyForResolution,
   csatFromCounts, listAdminSurveys, getAdminSurvey, analytics,
 };

@@ -90,6 +90,39 @@ describe('attemptDelivery — external response handling', () => {
     assert.equal(Object.prototype.hasOwnProperty.call(headers, 'x-make-apikey'), false);
   });
 
+  it('records email_sent_at when a resolved status_changed email is delivered without creating surveys', async () => {
+    env.webhookUrls['ticket.status_changed'] = 'https://8.8.8.8/hook/status';
+    env.makeApiKey = undefined;
+    let posted;
+    axios.post = async (url, body, config) => { posted = { url, body, config }; return { status: 200 }; };
+    db.query = async (text, params) => {
+      calls.push({ text, params });
+      if (/status='delivered'/.test(text)) return { rowCount: 1 };
+      return { rows: [] };
+    };
+
+    const resolved = event({
+      payload: {
+        event: 'ticket.status_changed',
+        survey_id: 's-1',
+        survey_url: 'https://site.example/survey?token=abc',
+        customer: { id: 'u-1', name: 'Jane', email: 'jane@example.com' },
+        ticket: { id: 't-1' },
+      },
+    });
+    assert.equal(await sender.attemptDelivery(resolved), true);
+
+    const sent = calls.find((c) => /UPDATE ticket_surveys/.test(c.text));
+    assert.ok(sent, 'the delivered email must be recorded against the survey');
+    assert.match(sent.text, /email_sent_at=COALESCE\(email_sent_at,NOW\(\)\)/);
+    assert.equal(sent.params[0], 's-1');
+    assert.equal(calls.some((c) => /INSERT INTO ticket_surveys/.test(c.text)), false,
+      'delivery/retry must never create a new survey row');
+    const body = JSON.parse(posted.body);
+    assert.equal(body.survey_url, 'https://site.example/survey?token=abc');
+    assert.deepEqual(body.customer, { id: 'u-1', name: 'Jane', email: 'jane@example.com' });
+  });
+
   for (const status of [400, 401, 403, 404, 410]) {
     it(`does not retry permanent HTTP ${status}`, async () => {
       env.webhookUrls['ticket.status_changed'] = event().target_url;

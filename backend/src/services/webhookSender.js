@@ -331,9 +331,13 @@ async function attemptDelivery(event) {
         WHERE id=$1`,
       [current.id]
     );
-    // Make.com has accepted the invitation -> record when the e-mail was
-    // handed off. Best-effort only: delivery already succeeded.
-    if (current.event_type === 'ticket.survey_requested' && current.payload?.survey_id) {
+    // Make.com has accepted the resolution + CSAT email -> record when it was
+    // handed off. That email is driven by `ticket.status_changed` now; the
+    // legacy `ticket.survey_requested` row is still handled for any events
+    // already queued or manually resent. Best-effort only: delivery succeeded.
+    if ((current.event_type === 'ticket.status_changed'
+        || current.event_type === 'ticket.survey_requested')
+      && current.payload?.survey_id) {
       try {
         await query(
           `UPDATE ticket_surveys
