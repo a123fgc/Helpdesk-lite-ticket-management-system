@@ -316,9 +316,16 @@ x-make-apikey: <MAKE_WEBHOOK_API_KEY, when configured>
   },
   "from": "open",
   "to": "in_progress",
-  "actor": "<user uuid or 'system'>"
+  "actor": "<user uuid or 'system'>",
+  "actor_name": "<user full name or 'System'>"
 }
 ```
+
+`from` and `to` are the raw status values (`open`, `in_progress`,
+`waiting_on_customer`, `resolved`, `closed`). `actor` remains the stable UUID
+for idempotency and automation; `actor_name` is the human-readable label for
+"Updated By" fields. Manual changes include both; system events use
+`actor: "system"` and `actor_name: "System"`.
 
 Event-specific extra fields: `survey_token` (`ticket.resolved`), `reason` /
 `sla_response_due_at` / `sla_resolve_due_at` (`ticket.sla_breach`). The ticket

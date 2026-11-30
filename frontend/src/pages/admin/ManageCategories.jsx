@@ -1,126 +1,141 @@
 import { useEffect, useState } from 'react';
 import Layout from '../../components/layout/Layout';
-import Spinner from '../../components/common/Spinner';
+import PageHeader from '../../components/common/PageHeader';
+import SectionCard from '../../components/common/SectionCard';
+import Alert from '../../components/common/Alert';
+import AutoDismissAlert from '../../components/common/AutoDismissAlert';
+import Button from '../../components/common/Button';
+import Badge from '../../components/common/Badge';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EmptyState from '../../components/common/EmptyState';
+import Input from '../../components/common/Input';
+import { TableSkeleton } from '../../components/common/Skeleton';
 import { categoriesApi } from '../../api/endpoints';
 
-const emptyForm = { name: '', description: '' };
+const EMPTY_FORM = { name: '', description: '' };
 
 export default function ManageCategories() {
-  const [cats, setCats] = useState(null);
-  const [err, setErr] = useState('');
-  const [form, setForm] = useState(emptyForm);
+  const [categories, setCategories] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState(EMPTY_FORM);
   const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pendingCategory, setPendingCategory] = useState(null);
 
   function load() {
     categoriesApi.list({ include_inactive: true })
-      .then((r) => setCats(r.data))
-      .catch((e) => setErr(e.response?.data?.error || 'Failed to load categories'));
+      .then((response) => setCategories(response.data))
+      .catch((apiError) => setError(apiError.response?.data?.error || 'Failed to load categories'));
   }
 
   useEffect(load, []);
 
-  async function onCreate(e) {
-    e.preventDefault();
+  async function onCreate(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
     try {
       await categoriesApi.create(form);
-      setForm(emptyForm);
+      setForm(EMPTY_FORM);
       setShow(false);
+      setNotice('Category created.');
       load();
-    } catch (e) {
-      setErr(e.response?.data?.error || 'Failed to create category');
+    } catch (apiError) {
+      setError(apiError.response?.data?.error || 'Failed to create category');
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function toggle(c) {
+  async function toggle(category) {
+    setError('');
+    setNotice('');
     try {
-      await categoriesApi.update(c.id, { is_active: !c.is_active });
+      await categoriesApi.update(category.id, { is_active: !category.is_active });
+      setNotice(category.is_active ? `${category.name} was deactivated.` : `${category.name} was activated.`);
       load();
-    } catch (e) {
-      setErr(e.response?.data?.error || 'Failed to update category');
+    } catch (apiError) {
+      setError(apiError.response?.data?.error || 'Failed to update category');
     }
   }
 
   return (
     <Layout>
       <div className="page-shell max-w-5xl">
-        <div className="page-header">
-          <div>
-            <div className="page-eyebrow">Administration</div>
-            <h1 className="page-title">Categories</h1>
-            <p className="page-subtitle">Organize tickets by category so routing, reporting, and support workflows stay clear.</p>
-          </div>
-          <button className="btn-primary" onClick={() => setShow((s) => !s)}>
-            {show ? 'Cancel' : 'New category'}
-          </button>
-        </div>
+        <PageHeader
+          eyebrow="Administration"
+          title="Categories"
+          description="Organize tickets by category so routing, reporting, and support workflows stay clear."
+          actions={
+            <Button variant={show ? 'ghost' : 'primary'} onClick={() => setShow((current) => !current)}>
+              {show ? 'Cancel' : 'New category'}
+            </Button>
+          }
+        />
 
-        {err && <div role="alert" className="alert-error">{err}</div>}
+        {error && <Alert message={error} />}
+        {notice && <AutoDismissAlert tone="success" message={notice} />}
 
         {show && (
-          <form onSubmit={onCreate} className="card p-5 sm:p-6">
-            <div className="mb-5">
-              <h2 className="text-lg font-semibold text-slate-900">Create category</h2>
-              <p className="mt-1 text-sm text-slate-500">Add a category customers can choose when submitting a request.</p>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="label" htmlFor="category-name">Name</label>
-                <input
-                  id="category-name"
-                  className="input"
+          <SectionCard eyebrow="New category" title="Create category" description="Add a category customers can choose when submitting a request.">
+            <form onSubmit={onCreate} className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="Name"
+                  name="name"
                   required
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
                 />
-              </div>
-              <div>
-                <label className="label" htmlFor="category-description">Description</label>
-                <input
-                  id="category-description"
-                  className="input"
+                <Input
+                  label="Description"
+                  name="description"
                   value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  onChange={(event) => setForm({ ...form, description: event.target.value })}
                 />
               </div>
-            </div>
-            <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
-              <button className="btn-primary">Create category</button>
-            </div>
-          </form>
+              <div className="flex justify-end border-t border-line-soft pt-4">
+                <Button type="submit" loading={busy}>Create category</Button>
+              </div>
+            </form>
+          </SectionCard>
         )}
 
-        {!cats && <div className="card flex items-center gap-3 p-6 text-sm text-slate-500"><Spinner />Loading categories…</div>}
+        {!categories && <TableSkeleton rows={4} columns={4} />}
 
-        {cats && (
-          cats.length === 0 ? (
-            <div className="card"><EmptyState title="No categories yet" message="Create a category to help customers route their requests." /></div>
-          ) : (
-            <div className="card overflow-hidden">
+        {categories && categories.length === 0 && (
+          <div className="card"><EmptyState title="No categories yet" message="Create a category to help customers route their requests." /></div>
+        )}
+
+        {categories && categories.length > 0 && (
+          <SectionCard title="All categories" description={`${categories.length} categor${categories.length === 1 ? 'y' : 'ies'} configured.`} bodyClassName="">
+            <div className="hidden md:block">
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Description</th>
-                      <th>Status</th>
-                      <th className="text-right">Actions</th>
+                      <th scope="col">Name</th>
+                      <th scope="col">Description</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {cats.map((c) => (
-                      <tr key={c.id}>
-                        <td className="font-medium text-slate-800">{c.name}</td>
-                        <td className="text-slate-600">{c.description || '—'}</td>
-                        <td>
-                          {c.is_active
-                            ? <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200/70">Active</span>
-                            : <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200/80">Inactive</span>}
-                        </td>
+                    {categories.map((category) => (
+                      <tr key={category.id}>
+                        <td className="font-medium text-ink">{category.name}</td>
+                        <td className="text-ink-soft">{category.description || '—'}</td>
+                        <td><Badge tone={category.is_active ? 'resolved' : 'closed'}>{category.is_active ? 'Active' : 'Inactive'}</Badge></td>
                         <td className="text-right">
-                          <button className="btn-ghost px-3 py-2 text-xs" onClick={() => toggle(c)}>
-                            {c.is_active ? 'Deactivate' : 'Activate'}
-                          </button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => (category.is_active ? setPendingCategory(category) : toggle(category))}
+                          >
+                            {category.is_active ? 'Deactivate' : 'Activate'}
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -128,8 +143,43 @@ export default function ManageCategories() {
                 </table>
               </div>
             </div>
-          )
+
+            <ul className="divide-y divide-line-soft md:hidden">
+              {categories.map((category) => (
+                <li key={category.id} className="space-y-3 px-5 py-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-ink">{category.name}</div>
+                      <div className="text-xs text-ink-muted">{category.description || 'No description'}</div>
+                    </div>
+                    <Badge tone={category.is_active ? 'resolved' : 'closed'}>{category.is_active ? 'Active' : 'Inactive'}</Badge>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => (category.is_active ? setPendingCategory(category) : toggle(category))}
+                  >
+                    {category.is_active ? 'Deactivate' : 'Activate'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
         )}
+
+        <ConfirmDialog
+          open={Boolean(pendingCategory)}
+          title="Deactivate category?"
+          description={`${pendingCategory?.name || 'This category'} will no longer be available for new tickets. Existing tickets keep their category.`}
+          confirmLabel="Deactivate"
+          onClose={() => setPendingCategory(null)}
+          onConfirm={() => {
+            const category = pendingCategory;
+            setPendingCategory(null);
+            if (category) toggle(category);
+          }}
+        />
       </div>
     </Layout>
   );

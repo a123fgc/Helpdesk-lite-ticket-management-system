@@ -3,6 +3,28 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --color-primary: 37 99 235;
+    --color-primary-hover: 29 78 216;
+    --color-primary-soft: 239 246 255;
+    --color-canvas: 245 247 251;
+    --color-surface: 255 255 255;
+    --color-muted: 248 250 252;
+    --color-ink: 15 23 42;
+    --color-ink-soft: 71 85 105;
+    --color-ink-muted: 100 116 139;
+    --color-line: 226 232 240;
+    --color-line-soft: 241 245 249;
+    --color-success: 22 163 74;
+    --color-success-soft: 240 253 244;
+    --color-warning: 217 119 6;
+    --color-warning-soft: 255 251 235;
+    --color-danger: 220 38 38;
+    --color-danger-soft: 254 242 242;
+    --color-info: 2 132 199;
+    --color-info-soft: 240 249 255;
+  }
+
   html,
   body,
   #root {
@@ -14,7 +36,7 @@
   }
 
   body {
-    @apply bg-slate-100/70 text-slate-900 antialiased;
+    @apply bg-canvas text-ink antialiased;
   }
 
   body,
@@ -34,15 +56,15 @@
   }
 
   * {
-    @apply border-slate-200;
+    @apply border-line;
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-brand-500/40 ring-offset-2 ring-offset-white;
+    @apply outline-none ring-2 ring-primary/40 ring-offset-2 ring-offset-surface;
   }
 
   ::selection {
-    @apply bg-brand-100 text-brand-800;
+    @apply bg-primary-soft text-primary;
   }
 
   ::-webkit-scrollbar {
@@ -51,51 +73,67 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-slate-300;
+    @apply rounded-full bg-line;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-400;
+    @apply bg-ink-muted/40;
   }
 }
 
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 py-2 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
-    @apply btn bg-brand-600 text-white shadow-sm shadow-brand-600/20 hover:-translate-y-px hover:bg-brand-700 hover:shadow-md hover:shadow-brand-600/20 focus-visible:ring-brand-500/40;
+    @apply btn bg-primary text-white shadow-sm hover:bg-primary-hover;
   }
 
   .btn-ghost {
-    @apply btn border border-slate-200 bg-white text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900;
+    @apply btn border border-line bg-surface text-ink-soft hover:border-ink-muted/30 hover:bg-muted hover:text-ink;
+  }
+
+  .btn-soft {
+    @apply btn bg-primary-soft text-primary hover:bg-primary/10;
   }
 
   .btn-danger {
-    @apply btn bg-red-600 text-white shadow-sm shadow-red-600/20 hover:-translate-y-px hover:bg-red-700 hover:shadow-md;
+    @apply btn bg-danger text-white shadow-sm hover:bg-danger/90;
   }
 
   .input {
-    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition duration-150 placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10;
+    @apply w-full rounded-control border border-line bg-surface px-3 py-2.5 text-sm text-ink shadow-sm transition-colors placeholder:text-ink-muted hover:border-ink-muted/40 focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/10;
+  }
+
+  .input-error {
+    @apply border-danger/60 focus:border-danger focus:ring-danger/10;
   }
 
   .card {
-    @apply rounded-2xl border border-slate-200/80 bg-white shadow-soft;
+    @apply rounded-card border border-line bg-surface shadow-soft;
   }
 
   .label {
-    @apply mb-1.5 block text-sm font-semibold text-slate-700;
+    @apply mb-1.5 block text-sm font-semibold text-ink-soft;
+  }
+
+  .field-hint {
+    @apply mt-1.5 text-xs leading-5 text-ink-muted;
+  }
+
+  .field-error {
+    @apply mt-1.5 flex items-start gap-1.5 text-xs font-medium text-danger;
   }
 
   .app-topbar {
-    @apply sticky top-0 z-40 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-6;
+    @apply sticky top-0 z-40 flex h-16 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur sm:px-6;
   }
 
   .app-sidebar {
-    @apply border-slate-200/80 bg-white;
+    @apply border-line bg-surface;
   }
 
   .auth-input {
@@ -111,15 +149,19 @@
   }
 
   .page-eyebrow {
-    @apply text-xs font-bold uppercase tracking-[0.16em] text-brand-600;
+    @apply text-xs font-bold uppercase tracking-[0.14em] text-primary;
   }
 
   .page-title {
-    @apply mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl;
+    @apply mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl;
   }
 
   .page-subtitle {
-    @apply mt-2 max-w-2xl text-sm leading-6 text-slate-500;
+    @apply mt-2 max-w-2xl text-sm leading-6 text-ink-soft;
+  }
+
+  .section-eyebrow {
+    @apply text-[11px] font-bold uppercase tracking-[0.14em] text-ink-muted;
   }
 
   .table-wrap {
@@ -131,7 +173,7 @@
   }
 
   .data-table thead {
-    @apply bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500;
+    @apply bg-muted text-left text-[11px] font-semibold uppercase tracking-wide text-ink-muted;
   }
 
   .data-table th {
@@ -139,27 +181,47 @@
   }
 
   .data-table td {
-    @apply px-4 py-3.5 sm:px-5;
+    @apply px-4 py-3.5 align-top sm:px-5;
   }
 
   .data-table tbody {
-    @apply divide-y divide-slate-100;
+    @apply divide-y divide-line-soft;
   }
 
   .data-table tbody tr {
-    @apply transition-colors hover:bg-slate-50/70;
+    @apply transition-colors hover:bg-muted/70;
+  }
+
+  .alert {
+    @apply flex items-start gap-3 rounded-card border px-4 py-3 text-sm;
   }
 
   .alert-error {
-    @apply rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700;
-  }
-
-  .alert-success {
-    @apply rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700;
+    @apply alert border-danger/25 bg-danger-soft text-danger;
   }
 
   .alert-warning {
-    @apply rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800;
+    @apply alert border-warning/25 bg-warning-soft text-warning;
+  }
+
+  .alert-success {
+    @apply alert border-success/25 bg-success-soft text-success;
+  }
+
+  .alert-info {
+    @apply alert border-info/25 bg-info-soft text-info;
+  }
+
+  .alert-icon {
+    @apply mt-0.5 h-4 w-4 shrink-0;
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded-md bg-line/70;
+  }
+
+  .kbd {
+    @apply rounded border border-line bg-muted px-1.5 py-0.5 font-mono text-xs text-ink-soft;
   }
 }
 

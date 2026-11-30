@@ -210,13 +210,21 @@ Outbound delivery log **and** retry queue.
 | `status` | VARCHAR(20) | NOT NULL DEFAULT `'pending'`, `CHECK IN ('pending','delivered','failed')` |
 | `attempts` | INTEGER | NOT NULL DEFAULT `0` |
 | `last_error` | TEXT | nullable, URL-redacted |
-| `next_retry_at` | TIMESTAMPTZ | nullable |
-| `idempotency_key` | VARCHAR(255) | **UNIQUE NOT NULL** |
+| `next_retry_at` | TIMESTAMPTZ | nullable (`NULL` on permanent/exhausted failures) |
+| `idempotency_key` | VARCHAR(255) | **UNIQUE NOT NULL**, stable per logical event |
 | `delivered_at` | TIMESTAMPTZ | nullable |
+| `lease_until` | TIMESTAMPTZ | nullable; delivery claim used by the retry worker |
+| `last_attempt_at` | TIMESTAMPTZ | nullable |
+| `failure_kind` | VARCHAR(16) | nullable (`'permanent'` or `'transient'`) |
 | `created_at`, `updated_at` | TIMESTAMPTZ | NOT NULL DEFAULT `NOW()` |
 
 Indexes: `status`, partial `(next_retry_at) WHERE status='pending'`,
-`ticket_id`.
+`ticket_id`, partial `(status, next_retry_at, lease_until) WHERE status='pending'`.
+
+The worker claims due rows with `FOR UPDATE SKIP LOCKED` and a `lease_until`
+deadline, so overlapping cron ticks / resend requests cannot deliver the same
+event concurrently. Migration `003_webhook_delivery_hardening.sql` also stops
+retrying legacy pending rows whose `last_error` is a permanent HTTP rejection.
 
 ### `audit_log`
 Append-only record of every change.

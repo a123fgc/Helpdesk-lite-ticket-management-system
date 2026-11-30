@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Layout from '../../components/layout/Layout';
+import SectionCard from '../../components/common/SectionCard';
+import Alert from '../../components/common/Alert';
 import Spinner from '../../components/common/Spinner';
+import EmptyState from '../../components/common/EmptyState';
+import { DetailSkeleton } from '../../components/common/Skeleton';
 import TicketStatusBadge from '../../components/tickets/TicketStatusBadge';
 import TicketThread from '../../components/tickets/TicketThread';
 import { ticketsApi, messagesApi } from '../../api/endpoints';
@@ -14,35 +18,37 @@ export default function TicketDetail() {
   const [ticket, setTicket] = useState(null);
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState('');
+  const [error, setError] = useState('');
   const [messagesError, setMessagesError] = useState('');
   const [attachmentError, setAttachmentError] = useState('');
 
-  const load = useCallback(async ({ reset = false } = {}) => {
+  const load = useCallback(async ({ reset = false, silent = false } = {}) => {
     const request = ++requestVersion.current;
-    setLoading(true);
-    setErr('');
+    if (!silent) setLoading(true);
+    setError('');
     setMessagesError('');
     if (reset) {
       setTicket(null);
       setMessages([]);
     }
+
     const [ticketResult, messagesResult] = await Promise.allSettled([
       ticketsApi.get(id),
       messagesApi.list(id),
     ]);
     if (request !== requestVersion.current) return;
+
     if (ticketResult.status === 'fulfilled') {
       setTicket(ticketResult.value.data);
     } else {
-      setErr(ticketResult.reason?.response?.data?.error || 'Could not load this ticket');
+      setError(ticketResult.reason?.response?.data?.error || 'Could not load this ticket');
     }
     if (messagesResult.status === 'fulfilled') {
       setMessages(messagesResult.value.data);
     } else {
       setMessagesError('Conversation could not be loaded. Refresh the page to try again.');
     }
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [id]);
 
   useEffect(() => {
@@ -52,7 +58,7 @@ export default function TicketDetail() {
 
   async function sendReply(body) {
     await messagesApi.create(id, body);
-    await load();
+    await load({ silent: true });
   }
 
   async function downloadFile(attachment) {
@@ -64,14 +70,15 @@ export default function TicketDetail() {
     }
   }
 
-  if (loading && !ticket) return <Layout><div className="flex items-center gap-3 text-sm text-slate-500"><Spinner />Loading your request…</div></Layout>;
-  if (err && !ticket) {
+  if (loading && !ticket) {
+    return <Layout><DetailSkeleton /></Layout>;
+  }
+  if (error && !ticket) {
     return (
       <Layout>
-        <div role="alert" className="card space-y-3 p-6">
-          <p className="text-sm text-red-700">{err}</p>
-          <button type="button" className="btn-ghost" onClick={() => load({ reset: true })}>Try again</button>
-        </div>
+        <Alert message={error}>
+          <button type="button" className="btn-ghost mt-2" onClick={() => load({ reset: true })}>Try again</button>
+        </Alert>
       </Layout>
     );
   }
@@ -80,61 +87,73 @@ export default function TicketDetail() {
   return (
     <Layout>
       <div className="mx-auto max-w-4xl space-y-5">
-        <Link to="/customer/tickets" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-500 transition hover:text-brand-700">
+        <Link to="/customer/tickets" className="inline-flex items-center gap-2 text-sm font-semibold text-ink-muted transition hover:text-primary">
           <span aria-hidden="true">←</span> My tickets
         </Link>
 
-        <div className="card space-y-5 p-5 sm:p-7">
+        <SectionCard bodyClassName="space-y-5 p-5 sm:p-7">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div className="min-w-0">
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              <div className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
                 Request #{ticket.ticket_number} <span className="mx-1">·</span> {ticket.category_name}
               </div>
-              <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight text-slate-950">{ticket.subject}</h1>
+              <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight text-ink">{ticket.subject}</h1>
             </div>
             <TicketStatusBadge status={ticket.status} priority={ticket.priority} sla={ticket.sla_breached} />
           </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 border-y border-slate-100 py-3 text-xs text-slate-500">
+
+          <div className="flex flex-wrap gap-x-6 gap-y-2 border-y border-line-soft py-3 text-xs text-ink-muted">
             <span>Created {fmtDate(ticket.created_at)}</span>
             <span>{ticket.assigned_to_name ? `Assigned to ${ticket.assigned_to_name}` : 'Waiting for an agent'}</span>
           </div>
+
           <div>
-            <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Request details</div>
-            <div className="whitespace-pre-wrap text-sm leading-7 text-slate-700">{ticket.description}</div>
+            <div className="section-eyebrow">Request details</div>
+            <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-ink-soft">{ticket.description}</div>
           </div>
 
           {ticket.attachments?.length > 0 && (
-            <div className="border-t border-slate-100 pt-4">
-              <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Attachments</div>
-              {attachmentError && <p role="alert" className="mb-2 text-sm text-red-600">{attachmentError}</p>}
-              <ul className="flex flex-wrap gap-2">
-                {ticket.attachments.map((a) => (
-                  <li key={a.id}>
-                    <button type="button" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-brand-700 transition hover:border-brand-200 hover:bg-brand-50" onClick={() => downloadFile(a)}>
+            <div className="border-t border-line-soft pt-4">
+              <div className="section-eyebrow">Attachments</div>
+              {attachmentError && <Alert message={attachmentError} className="mt-2" />}
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {ticket.attachments.map((attachment) => (
+                  <li key={attachment.id}>
+                    <button
+                      type="button"
+                      onClick={() => downloadFile(attachment)}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-control border border-line bg-muted px-3 py-1.5 text-xs font-semibold text-primary transition hover:border-primary/30 hover:bg-primary-soft"
+                    >
                       <span aria-hidden="true">↓</span>
-                      {a.original_name}
+                      {attachment.original_name}
                     </button>
                   </li>
                 ))}
               </ul>
             </div>
           )}
-        </div>
+        </SectionCard>
 
-        <div className="card space-y-4 p-5 sm:p-7">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-brand-600">Support conversation</div>
-            <h2 className="mt-1 text-lg font-semibold text-slate-900">Messages</h2>
-            <p className="mt-1 text-sm text-slate-500">Replies and updates about your request appear here.</p>
-          </div>
-          {messagesError && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{messagesError}</div>}
+        <SectionCard
+          eyebrow="Support conversation"
+          title="Messages"
+          description="Replies and updates about your request appear here."
+        >
+          {messagesError && <Alert tone="warning" message={messagesError} className="mb-4" />}
           <TicketThread
             messages={messages}
             onSend={sendReply}
             disabled={ticket.status === 'closed'}
           />
-          {loading && <div className="flex items-center gap-2 text-xs text-slate-400"><Spinner className="h-4 w-4" />Refreshing conversation…</div>}
-        </div>
+          {loading && (
+            <div className="mt-4 flex items-center gap-2 text-xs text-ink-muted">
+              <Spinner className="h-4 w-4" /> Refreshing conversation…
+            </div>
+          )}
+          {!loading && messages.length === 0 && !ticket.description && (
+            <EmptyState compact title="No conversation yet" />
+          )}
+        </SectionCard>
       </div>
     </Layout>
   );
