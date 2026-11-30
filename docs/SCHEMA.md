@@ -187,7 +187,7 @@ working.
 | `comment` | TEXT | legacy column retained for compatibility |
 | `token` | VARCHAR(255) | **UNIQUE NOT NULL** — 64 lowercase hex chars (256 bits) from `crypto.randomBytes(32)` |
 | `expires_at` | TIMESTAMPTZ | nullable, default `NOW() + SURVEY_TOKEN_TTL_HOURS` (168h; `0` disables expiry) |
-| `email_sent_at` | TIMESTAMPTZ | nullable; set once Make.com accepts the `ticket.survey_requested` event |
+| `email_sent_at` | TIMESTAMPTZ | nullable; set once Make.com accepts the resolved `ticket.status_changed` event (`ticket.survey_requested` also accepted for legacy rows) |
 | `submitted_at` | TIMESTAMPTZ | nullable (`NULL` = not yet answered; a second submission is refused) |
 | `created_at`, `updated_at` | TIMESTAMPTZ | NOT NULL DEFAULT `NOW()`; updated by `trg_ticket_surveys_updated` |
 

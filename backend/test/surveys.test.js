@@ -264,6 +264,36 @@ describe('webhook payload for ticket.survey_requested', () => {
   });
 });
 
+describe('webhook payload for resolved ticket.status_changed', () => {
+  it('uses the configured frontend URL, a valid token, and the customer record', () => {
+    const meta = svc.resolvedStatusWebhookMeta({
+      survey: { id: 's-1', token: TOKEN },
+      ticket: { id: 't-1', ticket_number: 42, created_by: 'u-1' },
+      customer: { id: 'u-1', full_name: 'Jane Customer', email: 'jane@example.com' },
+    });
+
+    const url = new URL(meta.survey_url);
+    assert.equal(`${url.protocol}//${url.host}`, env.surveyBaseUrl);
+    assert.equal(url.pathname, '/survey');
+    assert.equal(svc.isValidToken(url.searchParams.get('token')), true);
+    assert.equal(meta.customer.id, 'u-1');
+    assert.equal(meta.customer.name, 'Jane Customer');
+    assert.equal(meta.customer.email, 'jane@example.com');
+    assert.equal(meta.survey_id, 's-1');
+    assert.equal(Object.hasOwn(meta, 'survey_token'), false);
+  });
+
+  it('falls back to the ticket creator when the customer lookup is empty', () => {
+    const meta = svc.resolvedStatusWebhookMeta({
+      survey: { id: 's-1', token: TOKEN },
+      ticket: { id: 't-1', created_by: 'u-1' },
+    });
+    assert.equal(meta.customer.id, 'u-1');
+    assert.equal(meta.customer.name, null);
+    assert.equal(meta.customer.email, null);
+  });
+});
+
 describe('admin CSAT reporting', () => {
   it('computes analytics and a 1-5 star distribution', async () => {
     let step = 0;

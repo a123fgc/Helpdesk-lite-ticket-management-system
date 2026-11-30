@@ -12,7 +12,7 @@ const { paginate, sanitizeSearch } = require('../../utils/paginate');
 const logger = require('../../utils/logger');
 const {
   ensureSurveyForResolution,
-  surveyWebhookMeta,
+  resolvedStatusWebhookMeta,
 } = require('../surveys/surveys.service');
 
 const ALLOWED_STATUSES = ['open','in_progress','waiting_on_customer','resolved','closed'];
@@ -308,26 +308,47 @@ async function changeStatus({ user, id, newStatus }) {
   });
   // A no-op status update must not emit a duplicate external event.
   const statusChanged = old.status !== newStatus;
+  const resolving = statusChanged && newStatus === 'resolved';
+
+  // Make.com sends ONE email (resolution confirmation + CSAT link) from the
+  // existing `ticket.status_changed` event. Prepare the survey and its URL
+  // BEFORE queueing that event so the payload contains the final link.
+  // Both lookups are best-effort: a survey/webhook problem must never undo a
+  // ticket resolution that has already been committed.
+  let survey = null;
+  let customer = {};
+  if (resolving) {
+    try {
+      survey = await ensureSurveyForResolution(ticket);
+    } catch (err) {
+      logger.warn(`survey creation failed for ticket ${ticket.id}: ${err.message}`);
+    }
+    try {
+      customer = (await query(
+        'SELECT id,full_name,email FROM users WHERE id=$1', [ticket.created_by]
+      )).rows[0] || {};
+    } catch (err) {
+      logger.warn(`survey customer lookup failed for ticket ${ticket.id}: ${err.message}`);
+    }
+  }
+
   if (statusChanged) {
     await queueWebhook('ticket.status_changed', ticket, {
       from: old.status,
       to: newStatus,
       actor: user.sub,
       actor_name: actorLabel(user),
+      // survey_url/customer are added ONLY on transitions to `resolved`;
+      // every other status change keeps the original payload shape.
+      ...(resolving && survey
+        ? resolvedStatusWebhookMeta({ survey, ticket, customer })
+        : {}),
     });
   }
-  if (statusChanged && newStatus === 'resolved') {
-    // Survey creation is best-effort: a survey/webhook problem must never
-    // undo a ticket resolution that has already been committed.
-    let survey = null;
-    try {
-      survey = await ensureSurveyForResolution(ticket);
-    } catch (err) {
-      logger.warn(`survey creation failed for ticket ${ticket.id}: ${err.message}`);
-    }
 
-    // Keep the existing integration working: it still gets ticket.resolved
-    // with the token that is actually stored in the database.
+  if (resolving) {
+    // Backwards compatibility: legacy integrations still receive the stored
+    // token here. No separate survey email is triggered from this event.
     await queueWebhook('ticket.resolved', ticket, {
       ...(survey ? { survey_token: survey.token } : {}),
       from: old.status,
@@ -335,28 +356,6 @@ async function changeStatus({ user, id, newStatus }) {
       actor: user.sub,
       actor_name: actorLabel(user),
     });
-
-    // New, dedicated CSAT event for Make.com -> customer email. Exactly one
-    // invitation per ticket: re-resolution reuses the row but skips the mail.
-    if (survey && survey.created) {
-      let customer = {};
-      try {
-        customer = (await query(
-          'SELECT id,full_name,email FROM users WHERE id=$1', [ticket.created_by]
-        )).rows[0] || {};
-      } catch (err) {
-        logger.warn(`survey customer lookup failed for ticket ${ticket.id}: ${err.message}`);
-      }
-      await queueWebhook('ticket.survey_requested', ticket,
-        surveyWebhookMeta({
-          survey,
-          ticket,
-          customer,
-          from: old.status,
-          actor: user.sub,
-          actorName: actorLabel(user),
-        }));
-    }
   }
   return ticket;
 }

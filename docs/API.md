@@ -357,9 +357,9 @@ Configured through `WEBHOOK_URL_*` in `backend/.env` — see
 | Event | Environment variable | Fired when |
 |---|---|---|
 | `ticket.created` | `WEBHOOK_URL_TICKET_CREATED` | A ticket is created |
-| `ticket.status_changed` | `WEBHOOK_URL_STATUS_CHANGED` | Status changes, including self-assignment that flips `open` → `in_progress` and auto-close |
-| `ticket.resolved` | `WEBHOOK_URL_TICKET_RESOLVED` | Status becomes `resolved`; payload includes the stored `survey_token` (backwards compatible) |
-| `ticket.survey_requested` | `WEBHOOK_URL_SURVEY_REQUESTED` | First resolution of a ticket — the CSAT invitation email is sent by Make.com. Payload includes customer name/email, token and the complete survey URL. |
+| `ticket.status_changed` | `WEBHOOK_URL_STATUS_CHANGED` | Status changes, including self-assignment that flips `open` → `in_progress` and auto-close. When `to` is `resolved` the payload also carries `customer`, `survey_id` and `survey_url` — this is the single event Make.com uses to send the resolution + CSAT email. |
+| `ticket.resolved` | `WEBHOOK_URL_TICKET_RESOLVED` | Status becomes `resolved`; payload includes the stored `survey_token` (backwards compatible). No email should be routed from this event. |
+| `ticket.survey_requested` | `WEBHOOK_URL_SURVEY_REQUESTED` | Legacy CSAT invitation event. **No longer emitted for new resolutions** — the email now comes from `ticket.status_changed`. Kept in the schema/config so already-queued or manually resent events still work; disable the old Make.com route to avoid duplicate emails. |
 | `ticket.sla_breach` | `WEBHOOK_URL_SLA_BREACH` | The SLA scan first detects a breach |
 
 **If a variable is blank the event is not queued**, and an explicit warning is
@@ -407,6 +407,17 @@ x-make-apikey: <MAKE_WEBHOOK_API_KEY, when configured>
 }
 ```
 
+On a transition **to `resolved`** the same event additionally contains (only
+then):
+
+```json
+{
+  "customer": { "id": "…", "name": "Jane Customer", "email": "jane@example.com" },
+  "survey_id": "…",
+  "survey_url": "https://frontend.example/survey?token=<64-hex-token>"
+}
+```
+
 `from` and `to` are the raw status values (`open`, `in_progress`,
 `waiting_on_customer`, `resolved`, `closed`). `actor` remains the stable UUID
 for idempotency and automation; `actor_name` is the human-readable label for
@@ -415,12 +426,14 @@ for idempotency and automation; `actor_name` is the human-readable label for
 
 Event-specific extra fields:
 
-- `ticket.resolved` — `survey_token` (the token actually stored in the database)
-- `ticket.survey_requested` — `survey_id`, `survey_token`, `survey_url`, `customer`
-  (`id`, `name`, `email`), `from`, `to`, `actor`, `actor_name`. The URL format is
-  `<SURVEY_BASE_URL>/survey?token=<64-hex-token>`; with the currently deployed
-  backend (`CLIENT_ORIGIN=https://helpdesk-lite-ticket-management-sys.vercel.app`)
-  it is `https://helpdesk-lite-ticket-management-sys.vercel.app/survey?token=<token>`.
+- `ticket.status_changed` **when `to` is `resolved` only** — `customer`
+  (`id`, `name`, `email` from the ticket creator's user record), `survey_id`
+  and `survey_url`, as shown above. The raw token is not a separate field here;
+  other status changes keep the original payload shape with no survey fields.
+- `ticket.resolved` — `survey_token` (the token actually stored in the database,
+  for backwards compatibility). Do not send email from this event.
+- `ticket.survey_requested` — legacy event; no longer emitted for new
+  resolutions. Its payload shape is unchanged for events already queued.
 - `ticket.sla_breach` — `reason`, `sla_response_due_at`, `sla_resolve_due_at`
 
 The ticket payload also includes best-effort enrichment fields
