@@ -7,8 +7,8 @@ export default function ProtectedRoute({ roles, children }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100/70 px-4">
-        <div className="card flex items-center gap-3 px-6 py-4 text-sm font-medium text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div className="card flex items-center gap-3 px-6 py-4 text-sm font-medium text-ink-soft">
           <Spinner /> Loading workspace…
         </div>
       </div>
@@ -20,7 +20,7 @@ export default function ProtectedRoute({ roles, children }) {
 }
 
 export function homeFor(role) {
-  if (role === 'admin')    return '/admin';
-  if (role === 'agent')    return '/agent';
+  if (role === 'admin') return '/admin';
+  if (role === 'agent') return '/agent';
   return '/customer';
 }

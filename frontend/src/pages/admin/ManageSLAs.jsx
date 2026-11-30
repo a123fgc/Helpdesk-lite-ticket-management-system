@@ -1,112 +1,144 @@
 import { useEffect, useState } from 'react';
 import Layout from '../../components/layout/Layout';
-import Spinner from '../../components/common/Spinner';
+import PageHeader from '../../components/common/PageHeader';
+import SectionCard from '../../components/common/SectionCard';
+import Alert from '../../components/common/Alert';
+import AutoDismissAlert from '../../components/common/AutoDismissAlert';
+import Button from '../../components/common/Button';
+import Badge from '../../components/common/Badge';
+import Input from '../../components/common/Input';
+import { TableSkeleton } from '../../components/common/Skeleton';
 import { slaApi } from '../../api/endpoints';
+import { PRIORITY_LABEL } from '../../utils/constants';
 
 const ORDER = ['urgent', 'high', 'medium', 'low'];
 
 export default function ManageSLAs() {
   const [rules, setRules] = useState(null);
-  const [err, setErr] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(null);
 
   function load() {
     slaApi.list()
-      .then((r) => setRules(r.data))
-      .catch((e) => setErr(e.response?.data?.error || 'Failed to load SLA rules'));
+      .then((response) => setRules(response.data))
+      .catch((apiError) => setError(apiError.response?.data?.error || 'Failed to load SLA rules'));
   }
 
   useEffect(load, []);
 
   function updateRule(priority, key, value) {
-    setRules((rs) => rs.map((r) => (r.priority === priority ? { ...r, [key]: Number(value) } : r)));
+    setRules((current) => current.map((rule) => (rule.priority === priority ? { ...rule, [key]: Number(value) } : rule)));
   }
 
   async function save(rule) {
     setSaving(rule.priority);
-    setErr('');
+    setError('');
+    setNotice('');
     try {
       await slaApi.upsert({
         priority: rule.priority,
         response_minutes: rule.response_minutes,
         resolution_minutes: rule.resolution_minutes,
       });
+      setNotice(`${PRIORITY_LABEL[rule.priority] || rule.priority} SLA saved.`);
       load();
-    } catch (e) {
-      setErr(e.response?.data?.error || 'Failed to save SLA rule');
+    } catch (apiError) {
+      setError(apiError.response?.data?.error || 'Failed to save SLA rule');
     } finally {
       setSaving(null);
     }
   }
 
+  const sortedRules = rules ? rules.slice().sort((a, b) => ORDER.indexOf(a.priority) - ORDER.indexOf(b.priority)) : [];
+
   return (
     <Layout>
       <div className="page-shell max-w-5xl">
-        <div className="page-header">
-          <div>
-            <div className="page-eyebrow">Administration</div>
-            <h1 className="page-title">SLA rules</h1>
-            <p className="page-subtitle">Define response and resolution targets by priority. Times are measured in minutes from ticket creation.</p>
-          </div>
-        </div>
+        <PageHeader
+          eyebrow="Administration"
+          title="SLA rules"
+          description="Define response and resolution targets by priority. Times are measured in minutes from ticket creation."
+        />
 
-        {err && <div role="alert" className="alert-error">{err}</div>}
-        {!rules && <div className="card flex items-center gap-3 p-6 text-sm text-slate-500"><Spinner />Loading SLA rules…</div>}
+        {error && <Alert message={error} />}
+        {notice && <AutoDismissAlert tone="success" message={notice} />}
+        {!rules && <TableSkeleton rows={4} columns={4} />}
 
         {rules && (
-          <div className="card overflow-hidden">
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Priority</th>
-                    <th>Response (min)</th>
-                    <th>Resolution (min)</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rules
-                    .slice()
-                    .sort((a, b) => ORDER.indexOf(a.priority) - ORDER.indexOf(b.priority))
-                    .map((r) => (
-                      <tr key={r.priority}>
+          <SectionCard eyebrow="Targets" title="Rules by priority" description="Minimum value for each target is 1 minute.">
+            <div className="hidden md:block">
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Priority</th>
+                      <th scope="col">Response (min)</th>
+                      <th scope="col">Resolution (min)</th>
+                      <th scope="col" className="text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedRules.map((rule) => (
+                      <tr key={rule.priority}>
+                        <td><Badge tone={rule.priority}>{PRIORITY_LABEL[rule.priority] || rule.priority}</Badge></td>
                         <td>
-                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-700 ring-1 ring-inset ring-slate-200/80">
-                            {r.priority}
-                          </span>
-                        </td>
-                        <td>
-                          <input
-                            className="input max-w-[160px]"
+                          <Input
+                            aria-label={`${rule.priority} response minutes`}
                             type="number"
                             min={1}
-                            aria-label={`${r.priority} response minutes`}
-                            value={r.response_minutes}
-                            onChange={(e) => updateRule(r.priority, 'response_minutes', e.target.value)}
+                            className="max-w-40"
+                            value={rule.response_minutes}
+                            onChange={(event) => updateRule(rule.priority, 'response_minutes', event.target.value)}
                           />
                         </td>
                         <td>
-                          <input
-                            className="input max-w-[160px]"
+                          <Input
+                            aria-label={`${rule.priority} resolution minutes`}
                             type="number"
                             min={1}
-                            aria-label={`${r.priority} resolution minutes`}
-                            value={r.resolution_minutes}
-                            onChange={(e) => updateRule(r.priority, 'resolution_minutes', e.target.value)}
+                            className="max-w-40"
+                            value={rule.resolution_minutes}
+                            onChange={(event) => updateRule(rule.priority, 'resolution_minutes', event.target.value)}
                           />
                         </td>
                         <td className="text-right">
-                          <button className="btn-primary px-4 py-2 text-xs" disabled={saving === r.priority} onClick={() => save(r)}>
-                            {saving === r.priority ? 'Saving…' : 'Save'}
-                          </button>
+                          <Button size="sm" loading={saving === rule.priority} onClick={() => save(rule)}>Save</Button>
                         </td>
                       </tr>
                     ))}
-                </tbody>
-              </table>
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+
+            <ul className="divide-y divide-line-soft md:hidden">
+              {sortedRules.map((rule) => (
+                <li key={rule.priority} className="space-y-4 py-4">
+                  <Badge tone={rule.priority}>{PRIORITY_LABEL[rule.priority] || rule.priority}</Badge>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Input
+                      label="Response (min)"
+                      aria-label={`${rule.priority} response minutes`}
+                      type="number"
+                      min={1}
+                      value={rule.response_minutes}
+                      onChange={(event) => updateRule(rule.priority, 'response_minutes', event.target.value)}
+                    />
+                    <Input
+                      label="Resolution (min)"
+                      aria-label={`${rule.priority} resolution minutes`}
+                      type="number"
+                      min={1}
+                      value={rule.resolution_minutes}
+                      onChange={(event) => updateRule(rule.priority, 'resolution_minutes', event.target.value)}
+                    />
+                  </div>
+                  <Button className="w-full" loading={saving === rule.priority} onClick={() => save(rule)}>Save rule</Button>
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
         )}
       </div>
     </Layout>

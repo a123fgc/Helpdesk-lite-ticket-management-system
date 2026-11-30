@@ -18,6 +18,11 @@ const VALID_TRANSITIONS = {
   closed:               [],
 };
 
+/** Human-readable actor for webhook consumers; UUID stays in `actor`. */
+function actorLabel(user) {
+  return user?.name || user?.email || 'System';
+}
+
 /**
  * Who may *read* a ticket.
  * Customers see only their own tickets; agents and admins manage the whole
@@ -249,7 +254,12 @@ async function assignToSelf({ user, id }) {
     oldValue: { assigned_to: old.assigned_to }, newValue: { assigned_to: user.sub },
   });
   if (old.status !== rows[0].status) {
-    await queueWebhook('ticket.status_changed', rows[0], { from: old.status, to: rows[0].status, actor: user.sub });
+    await queueWebhook('ticket.status_changed', rows[0], {
+      from: old.status,
+      to: rows[0].status,
+      actor: user.sub,
+      actor_name: actorLabel(user),
+    });
   }
   return rows[0];
 }
@@ -270,12 +280,8 @@ async function changeStatus({ user, id, newStatus }) {
     const e = new Error('This ticket is assigned to another agent'); e.status = 403; throw e;
   }
 
-  if (user.role === 'agent' && !isValidTransition(old.status, newStatus)) {
-    const e = new Error(`Illegal transition ${old.status} → ${newStatus}`); e.status = 400; throw e;
-  }
-
-  const resolvedAt = newStatus === 'resolved' ? new Date() : old.resolved_at;
-  const closedAt   = newStatus === 'closed'   ? new Date() : old.closed_at;
+  const resolvedAt = newStatus === 'resolved' ? (old.resolved_at || new Date()) : null;
+  const closedAt = newStatus === 'closed' ? (old.closed_at || new Date()) : null;
 
   const { rows } = await query(
     `UPDATE tickets
@@ -290,8 +296,17 @@ async function changeStatus({ user, id, newStatus }) {
     action: 'status_changed',
     oldValue: { status: old.status }, newValue: { status: newStatus },
   });
-  await queueWebhook('ticket.status_changed', ticket, { from: old.status, to: newStatus, actor: user.sub });
-  if (newStatus === 'resolved') {
+  // A no-op status update must not emit a duplicate external event.
+  const statusChanged = old.status !== newStatus;
+  if (statusChanged) {
+    await queueWebhook('ticket.status_changed', ticket, {
+      from: old.status,
+      to: newStatus,
+      actor: user.sub,
+      actor_name: actorLabel(user),
+    });
+  }
+  if (statusChanged && newStatus === 'resolved') {
     // cryptographically secure, unguessable survey token
     const token = generateSurveyToken();
     await query(
@@ -299,7 +314,13 @@ async function changeStatus({ user, id, newStatus }) {
        ON CONFLICT (ticket_id) DO NOTHING`,
       [ticket.id, token]
     );
-    await queueWebhook('ticket.resolved', ticket, { survey_token: token });
+    await queueWebhook('ticket.resolved', ticket, {
+      survey_token: token,
+      from: old.status,
+      to: newStatus,
+      actor: user.sub,
+      actor_name: actorLabel(user),
+    });
   }
   return ticket;
 }

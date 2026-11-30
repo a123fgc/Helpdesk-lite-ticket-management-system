@@ -32,7 +32,12 @@ async function autoCloseResolved() {
     // status_changed webhook
     const { queueWebhook } = require('./webhookSender');
     const t = (await query('SELECT * FROM tickets WHERE id=$1', [id])).rows[0];
-    await queueWebhook('ticket.status_changed', t, { from: 'resolved', to: 'closed', actor: 'system' });
+    await queueWebhook('ticket.status_changed', t, {
+      from: 'resolved',
+      to: 'closed',
+      actor: 'system',
+      actor_name: 'System',
+    });
   }
   return rows.length;
 }

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import ProtectedRoute, { homeFor } from './routes/ProtectedRoute';
 
@@ -27,8 +27,8 @@ function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100/70 px-4">
-        <div className="card px-6 py-4 text-sm font-medium text-slate-600">Loading…</div>
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+        <div className="card px-6 py-4 text-sm font-medium text-ink-soft">Loading…</div>
       </div>
     );
   }
@@ -40,7 +40,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<RootRedirect />} />
-      <Route path="/login"  element={<Login />} />
+      <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
 
       {/* Customer */}
@@ -65,12 +65,12 @@ export default function App() {
       <Route path="/admin/audit" element={<ProtectedRoute roles={['admin']}><AuditLog /></ProtectedRoute>} />
 
       <Route path="*" element={
-        <div className="flex min-h-screen items-center justify-center bg-slate-100/70 px-4">
+        <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
           <div className="card max-w-md p-8 text-center">
-            <div className="text-xs font-bold uppercase tracking-[0.16em] text-brand-600">404</div>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Page not found</h1>
-            <p className="mt-2 text-sm text-slate-500">The page you’re looking for doesn’t exist or has been moved.</p>
-            <a href="/" className="btn-primary mt-6">Go home</a>
+            <div className="page-eyebrow">404</div>
+            <h1 className="page-title">Page not found</h1>
+            <p className="page-subtitle">The page you’re looking for doesn’t exist or has been moved.</p>
+            <Link to="/" className="btn-primary mt-6">Go home</Link>
           </div>
         </div>
       } />

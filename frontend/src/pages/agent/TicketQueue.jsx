@@ -1,44 +1,50 @@
 import { useState } from 'react';
 import Layout from '../../components/layout/Layout';
-import Spinner from '../../components/common/Spinner';
+import PageHeader from '../../components/common/PageHeader';
+import Alert from '../../components/common/Alert';
 import Pagination from '../../components/common/Pagination';
+import { TableSkeleton } from '../../components/common/Skeleton';
 import TicketList from '../../components/tickets/TicketList';
 import TicketFilters from '../../components/tickets/TicketFilters';
 import { useTickets } from '../../hooks/useTickets';
 
+const INITIAL_FILTERS = {
+  status: '', priority: '', category_id: '', assigned_to: '', mine: '', search: '', page: 1, limit: 10,
+};
+
 export default function TicketQueue() {
-  const [filters, setFilters] = useState({
-    status: '', priority: '', category_id: '', assigned_to: '', mine: '', search: '', page: 1, limit: 10,
-  });
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
   const { data, page, limit, total, loading, error, reload } = useTickets(filters);
 
   return (
     <Layout>
-      <div className="space-y-6">
-        <div>
-          <div className="text-xs font-bold uppercase tracking-[0.16em] text-brand-600">Team operations</div>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Ticket queue</h1>
-          <p className="mt-2 text-sm text-slate-500">Prioritize, filter, and take ownership of customer requests.</p>
-        </div>
+      <div className="page-shell">
+        <PageHeader
+          eyebrow="Team operations"
+          title="Ticket queue"
+          description="Prioritize, filter, and take ownership of customer requests."
+        />
 
         <TicketFilters
           filters={filters}
           onChange={setFilters}
+          onClear={() => setFilters(INITIAL_FILTERS)}
           showAssignee
           showMine
         />
 
         {error && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            <span>{error}</span>
-            <button type="button" className="font-semibold underline" onClick={reload}>Try again</button>
-          </div>
+          <Alert message={error}>
+            <button type="button" className="mt-1 font-semibold underline" onClick={reload}>Try again</button>
+          </Alert>
         )}
-        {loading && <div className="flex items-center gap-3 text-sm text-slate-500"><Spinner />Loading ticket queue…</div>}
+        {loading && <TableSkeleton rows={5} columns={5} />}
 
         {!loading && !error && data && (
           <>
-            <div className="text-xs font-medium text-slate-500">{total} {total === 1 ? 'ticket' : 'tickets'} in this view</div>
+            <div className="text-xs font-medium text-ink-muted">
+              {total} {total === 1 ? 'ticket' : 'tickets'} in this view
+            </div>
             <TicketList
               tickets={data}
               basePath="/agent/tickets"
@@ -50,7 +56,7 @@ export default function TicketQueue() {
             <div className="flex justify-end">
               <Pagination
                 page={page} limit={limit} total={total}
-                onChange={(p) => setFilters((f) => ({ ...f, page: p }))}
+                onChange={(nextPage) => setFilters((current) => ({ ...current, page: nextPage }))}
               />
             </div>
           </>

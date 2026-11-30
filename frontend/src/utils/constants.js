@@ -24,18 +24,35 @@ export const PRIORITY_LABEL = {
 };
 
 export const STATUS_COLOR = {
-  open: 'bg-blue-50 text-blue-700 ring-blue-200/70',
-  in_progress: 'bg-amber-50 text-amber-700 ring-amber-200/70',
-  waiting_on_customer: 'bg-violet-50 text-violet-700 ring-violet-200/70',
-  resolved: 'bg-emerald-50 text-emerald-700 ring-emerald-200/70',
-  closed: 'bg-slate-100 text-slate-700 ring-slate-200/80',
+  open: 'bg-primary-soft text-primary ring-primary/20',
+  in_progress: 'bg-warning-soft text-warning ring-warning/20',
+  waiting_on_customer: 'bg-info-soft text-info ring-info/20',
+  resolved: 'bg-success-soft text-success ring-success/20',
+  closed: 'bg-muted text-ink-soft ring-line',
 };
 
 export const PRIORITY_COLOR = {
-  low: 'bg-slate-100 text-slate-700 ring-slate-200/80',
-  medium: 'bg-sky-50 text-sky-700 ring-sky-200/70',
-  high: 'bg-orange-50 text-orange-700 ring-orange-200/70',
-  urgent: 'bg-rose-50 text-rose-700 ring-rose-200/70',
+  low: 'bg-muted text-ink-soft ring-line',
+  medium: 'bg-info-soft text-info ring-info/20',
+  high: 'bg-warning-soft text-warning ring-warning/20',
+  urgent: 'bg-danger-soft text-danger ring-danger/20',
+};
+
+export const AUDIT_ACTION_LABEL = {
+  ticket_created: 'Ticket created',
+  status_changed: 'Status changed',
+  assigned: 'Ticket assigned',
+  message_added: 'Reply added',
+  note_added: 'Internal note added',
+  sla_breached: 'SLA breached',
+  survey_submitted: 'Survey submitted',
+  auto_closed: 'Automatically closed',
+};
+
+export const WEBHOOK_STATUS_LABEL = {
+  pending: 'Pending',
+  delivered: 'Delivered',
+  failed: 'Failed',
 };
 
 export const AUDIT_ACTIONS = [

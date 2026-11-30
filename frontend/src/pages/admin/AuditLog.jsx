@@ -1,128 +1,155 @@
 import { useEffect, useState } from 'react';
 import Layout from '../../components/layout/Layout';
-import Pagination from '../../components/common/Pagination';
-import Spinner from '../../components/common/Spinner';
+import PageHeader from '../../components/common/PageHeader';
+import FilterBar from '../../components/common/FilterBar';
+import SectionCard from '../../components/common/SectionCard';
+import Alert from '../../components/common/Alert';
+import Badge from '../../components/common/Badge';
 import EmptyState from '../../components/common/EmptyState';
+import Pagination from '../../components/common/Pagination';
+import JsonDetails from '../../components/common/JsonDetails';
+import { TableSkeleton } from '../../components/common/Skeleton';
+import Input from '../../components/common/Input';
 import { auditApi } from '../../api/endpoints';
 import { fmtDate } from '../../utils/format';
-import { AUDIT_ACTIONS } from '../../utils/constants';
+import { AUDIT_ACTIONS, AUDIT_ACTION_LABEL } from '../../utils/constants';
+
+const INITIAL_FILTERS = { action: '', ticket_id: '', from: '', to: '', page: 1, limit: 25 };
+
+function formatValue(value) {
+  if (value === undefined || value === null || value === '') return '—';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+function ChangeSummary({ item }) {
+  const from = formatValue(item.old_value);
+  const to = formatValue(item.new_value);
+  const hasChange = from !== '—' || to !== '—';
+
+  if (!hasChange) return <span className="text-ink-muted">—</span>;
+
+  return (
+    <div className="space-y-2">
+      <div className="text-xs leading-6 text-ink-soft">
+        {from !== '—' && <span>From <span className="font-semibold">{from}</span> </span>}
+        {to !== '—' && <span>to <span className="font-semibold">{to}</span></span>}
+      </div>
+      <JsonDetails
+        label="Technical details"
+        value={{ old_value: item.old_value ?? null, new_value: item.new_value ?? null }}
+      />
+    </div>
+  );
+}
 
 export default function AuditLog() {
   const [list, setList] = useState(null);
-  const [filters, setFilters] = useState({ action: '', ticket_id: '', from: '', to: '', page: 1, limit: 25 });
-  const [err, setErr] = useState('');
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     setList(null);
+    setError('');
     auditApi.list(filters)
-      .then((r) => setList(r.data))
-      .catch((e) => setErr(e.response?.data?.error || 'Failed to load audit log'));
+      .then((response) => setList(response.data))
+      .catch((apiError) => setError(apiError.response?.data?.error || 'Failed to load audit log'));
   }, [JSON.stringify(filters)]); // eslint-disable-line
 
-  function change(k, v) {
-    setFilters((f) => ({ ...f, [k]: v, page: k === 'page' ? v : 1 }));
+  function change(key, value) {
+    setFilters((current) => ({ ...current, [key]: value, page: key === 'page' ? value : 1 }));
   }
+
+  const activeCount = [filters.action, filters.ticket_id, filters.from, filters.to].filter(Boolean).length;
 
   return (
     <Layout>
       <div className="page-shell max-w-7xl">
-        <div className="page-header">
-          <div>
-            <div className="page-eyebrow">Administration</div>
-            <h1 className="page-title">Audit log</h1>
-            <p className="page-subtitle">Review important ticket and system activity for accountability and troubleshooting.</p>
-          </div>
-        </div>
+        <PageHeader
+          eyebrow="Administration"
+          title="Audit log"
+          description="Review important ticket and system activity for accountability and troubleshooting."
+        />
 
-        <div className="card p-4 sm:p-5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <FilterBar title="Audit filters" activeCount={activeCount} onClear={() => setFilters(INITIAL_FILTERS)}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div>
-              <label className="label" htmlFor="audit-action">Action</label>
-              <select id="audit-action" className="input" value={filters.action} onChange={(e) => change('action', e.target.value)}>
+              <label htmlFor="audit-action" className="label">Action</label>
+              <select id="audit-action" className="input" value={filters.action} onChange={(event) => change('action', event.target.value)}>
                 <option value="">All actions</option>
-                {AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+                {AUDIT_ACTIONS.map((action) => <option key={action} value={action}>{AUDIT_ACTION_LABEL[action] || action}</option>)}
               </select>
             </div>
-            <div>
-              <label className="label" htmlFor="audit-ticket-id">Ticket ID</label>
-              <input
-                id="audit-ticket-id"
-                className="input"
-                placeholder="Ticket UUID"
-                value={filters.ticket_id}
-                onChange={(e) => change('ticket_id', e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="label" htmlFor="audit-from">From</label>
-              <input
-                id="audit-from"
-                className="input"
-                type="datetime-local"
-                value={filters.from}
-                onChange={(e) => change('from', e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="label" htmlFor="audit-to">To</label>
-              <input
-                id="audit-to"
-                className="input"
-                type="datetime-local"
-                value={filters.to}
-                onChange={(e) => change('to', e.target.value)}
-              />
-            </div>
+            <Input
+              label="Ticket ID"
+              name="ticket_id"
+              placeholder="Ticket UUID"
+              value={filters.ticket_id}
+              onChange={(event) => change('ticket_id', event.target.value)}
+            />
+            <Input label="From" name="from" type="datetime-local" value={filters.from} onChange={(event) => change('from', event.target.value)} />
+            <Input label="To" name="to" type="datetime-local" value={filters.to} onChange={(event) => change('to', event.target.value)} />
           </div>
-        </div>
+        </FilterBar>
 
-        {err && <div role="alert" className="alert-error">{err}</div>}
-        {!list && <div className="card flex items-center gap-3 p-6 text-sm text-slate-500"><Spinner />Loading audit log…</div>}
+        {error && <Alert message={error} />}
+        {!list && <TableSkeleton rows={6} columns={5} />}
 
-        {list && (
-          list.data.length === 0 ? (
-            <div className="card"><EmptyState title="No audit entries" message="Try adjusting filters or check back after ticket activity occurs." /></div>
-          ) : (
-            <div className="card overflow-hidden">
+        {list && list.data.length === 0 && (
+          <div className="card"><EmptyState title="No audit entries" message="Try adjusting filters or check back after ticket activity occurs." /></div>
+        )}
+
+        {list && list.data.length > 0 && (
+          <SectionCard title="Activity" description={`${list.total} entr${list.total === 1 ? 'y' : 'ies'} matching this view.`} bodyClassName="">
+            <div className="hidden md:block">
               <div className="table-wrap">
                 <table className="data-table min-w-[980px]">
                   <thead>
                     <tr>
-                      <th>When</th>
-                      <th>Action</th>
-                      <th>Ticket</th>
-                      <th>Actor</th>
-                      <th>Change</th>
+                      <th scope="col">When</th>
+                      <th scope="col">Action</th>
+                      <th scope="col">Ticket</th>
+                      <th scope="col">Actor</th>
+                      <th scope="col">Change</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {list.data.map((a) => (
-                      <tr key={a.id}>
-                        <td className="whitespace-nowrap text-slate-500">{fmtDate(a.created_at)}</td>
-                        <td>
-                          <span className="inline-flex rounded-lg bg-slate-100 px-2 py-1 font-mono text-[11px] font-medium text-slate-700">
-                            {a.action}
-                          </span>
+                    {list.data.map((item) => (
+                      <tr key={item.id}>
+                        <td className="whitespace-nowrap text-ink-muted">{fmtDate(item.created_at)}</td>
+                        <td><Badge tone="info">{AUDIT_ACTION_LABEL[item.action] || item.action}</Badge></td>
+                        <td className="font-medium text-ink-soft">{item.ticket_number ? `#${item.ticket_number}` : '—'}</td>
+                        <td className="text-ink-soft">
+                          {item.actor_name || <span className="text-ink-muted">system</span>}
+                          {item.actor_role && <span className="ml-1 text-xs text-ink-muted">({item.actor_role})</span>}
                         </td>
-                        <td className="font-medium text-slate-700">{a.ticket_number ? `#${a.ticket_number}` : '—'}</td>
-                        <td className="text-slate-600">
-                          {a.actor_name || <span className="text-slate-400">system</span>}
-                          {a.actor_role && <span className="ml-1 text-xs text-slate-400">({a.actor_role})</span>}
-                        </td>
-                        <td className="max-w-md break-words text-xs text-slate-600">
-                          {a.old_value ? `from ${JSON.stringify(a.old_value)} ` : ''}
-                          {a.new_value ? `to ${JSON.stringify(a.new_value)}` : ''}
-                        </td>
+                        <td className="max-w-md"><ChangeSummary item={item} /></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <div className="border-t border-slate-100 p-4 sm:p-5">
-                <Pagination page={list.page} limit={list.limit} total={list.total} onChange={(p) => change('page', p)} />
-              </div>
             </div>
-          )
+
+            <ul className="divide-y divide-line-soft md:hidden">
+              {list.data.map((item) => (
+                <li key={item.id} className="space-y-3 px-5 py-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <Badge tone="info">{AUDIT_ACTION_LABEL[item.action] || item.action}</Badge>
+                    <time dateTime={item.created_at} className="text-xs text-ink-muted">{fmtDate(item.created_at)}</time>
+                  </div>
+                  <div className="text-xs text-ink-muted">
+                    Ticket {item.ticket_number ? `#${item.ticket_number}` : '—'} · {item.actor_name || 'system'}
+                  </div>
+                  <ChangeSummary item={item} />
+                </li>
+              ))}
+            </ul>
+
+            <div className="border-t border-line-soft p-4 sm:p-5">
+              <Pagination page={list.page} limit={list.limit} total={list.total} onChange={(page) => change('page', page)} />
+            </div>
+          </SectionCard>
         )}
       </div>
     </Layout>
